@@ -313,7 +313,7 @@ function getLyricHtml() {
   .close:active { transform: scale(.9); }
   body.light .close { background: rgba(0,0,0,.08); }
   body.light .close:hover { background: rgba(0,0,0,.16); }
-  /* v1.4.17-pre1 歌词区：裁切 + 弹性收缩，保证任何情况下都不压到下方控制条。
+  /* v1.4.16-pre4 歌词区：裁切 + 弹性收缩，保证任何情况下都不压到下方控制条。
      此前 .lyric 只有 place-items:center，超长歌词会溢出并盖住按钮。 */
   .lyric { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden; min-height: 0; width: 100%; }
   .line-wrap { max-width: 100%; width: 100%; overflow: hidden; }
@@ -466,7 +466,7 @@ function getLyricHtml() {
     }
 
     /*
-     * v1.4.17-pre1 歌词布局：宽度估算与滚动规划。
+     * v1.4.16-pre4 歌词布局：宽度估算与滚动规划。
      *
      * 与 src/services/desktopLyricLines.ts 的 planLyricLayout 同一口径——
      * 但歌词窗是 data:text/html 里的独立文档，拿不到渲染层模块，
@@ -786,7 +786,7 @@ function createLyricWindow() {
   const { workArea } = screen.getPrimaryDisplay()
   const WIN_W = 620
   /*
-   * v1.4.17-pre1：150 → 170。
+   * v1.4.16-pre4：150 → 170。
    *
    * 双语歌词要占「主行 + 副行」两行，150 高扣掉内边距与控制条后
    * 歌词区只剩约 98px，默认字号下勉强够、调大字号就开始压到控制条。

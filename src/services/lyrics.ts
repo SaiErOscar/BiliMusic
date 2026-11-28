@@ -42,7 +42,7 @@ export interface LyricResult {
  * 歌词候选来源。
  *
  * v1.3.7 建；v1.4.5 增 'none'（不显示歌词态）；
- * v1.4.17-pre1 增 'local'（用户导入或同目录同名的 .lrc 文件）。
+ * v1.4.16-pre4 增 'local'（用户导入或同目录同名的 .lrc 文件）。
  */
 export type LyricSource = 'qq' | 'netease' | 'lrclib' | 'local' | 'none'
 
@@ -731,7 +731,7 @@ export function applyLyricOffset(result: LyricResult, trackId: string): LyricRes
 }
 
 /**
- * v1.4.17-pre1：把一份本地歌词文本变成 LyricResult。
+ * v1.4.16-pre4：把一份本地歌词文本变成 LyricResult。
  *
  * 解析复用 parseLrc / plainToLines，与联网歌词同一条时间轴逻辑——
  * 本地 .lrc 与在线歌词不该有任何行为差异。
@@ -756,7 +756,7 @@ function localLyricToResult(content: string, track: Track, filePath: string): Ly
 }
 
 /**
- * v1.4.17-pre1：取本地歌词（手动导入优先，其次同目录同名）。
+ * v1.4.16-pre4：取本地歌词（手动导入优先，其次同目录同名）。
  *
  * 手动导入的优先级高于自动匹配：用户明确挑过一个文件，
  * 就不该被旁边恰好同名的 .lrc 顶掉。
@@ -792,7 +792,7 @@ export async function getLocalLyricForTrack(
 }
 
 /**
- * v1.4.17-pre1：手动导入一个歌词文件并写入缓存。
+ * v1.4.16-pre4：手动导入一个歌词文件并写入缓存。
  *
  * 本地曲目与 B 站视频共用：后者没有本地路径，只能走这条。
  * 返回导入结果供界面提示（成功几行 / 文件被拒的原因）。
@@ -826,7 +826,7 @@ export async function importLocalLyricFile(
 }
 
 export async function getLyricForTrack(track: Track): Promise<LyricResult | null> {
-  // v1.4.17-pre1：本地歌词优先于联网搜索——用户放进来的文件就是他要的结果
+  // v1.4.16-pre4：本地歌词优先于联网搜索——用户放进来的文件就是他要的结果
   const local = await getLocalLyricForTrack(track)
   if (local) return local.result
 

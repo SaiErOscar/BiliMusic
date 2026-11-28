@@ -226,7 +226,7 @@ export function registerLyricsApiHandlers() {
   })
 
   /*
-   * v1.4.17-pre1 本地歌词文件。
+   * v1.4.16-pre4 本地歌词文件。
    *
    * 两条能力，都只读用户自己指定的文件，不做任何目录遍历：
    * - `lyrics:read-local`：按「同目录同名」推导出的候选路径逐个尝试，命中即返回；

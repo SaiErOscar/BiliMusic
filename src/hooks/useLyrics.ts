@@ -91,7 +91,7 @@ export function useLyrics(track: Track | null, enabled: boolean) {
   }, [track, load])
 
   /**
-   * v1.4.17-pre1：手动导入本地歌词文件。
+   * v1.4.16-pre4：手动导入本地歌词文件。
    *
    * 本地曲目与 B 站视频共用这一条路径——后者没有本地路径，
    * 无法参与「同目录同名」自动匹配，只能手动选文件。
@@ -163,7 +163,7 @@ export function useLyrics(track: Track | null, enabled: boolean) {
     rawResult: result,
     choose,
     retry,
-    /** v1.4.17-pre1：手动导入本地歌词文件（本地曲目与 B 站视频共用） */
+    /** v1.4.16-pre4：手动导入本地歌词文件（本地曲目与 B 站视频共用） */
     importLocal,
     offset,
     adjustOffset,

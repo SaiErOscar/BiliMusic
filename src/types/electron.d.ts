@@ -192,7 +192,7 @@ export interface LyricsApi {
   searchLrclib: (keyword: string) => Promise<LrclibSong[]>
   getLrclib: (id: string | number) => Promise<OiapiLyricData | null>
   /**
-   * v1.4.17-pre1 本地歌词文件。
+   * v1.4.16-pre4 本地歌词文件。
    *
    * readLocal：按「同目录同名」推导候选路径并逐个尝试（.lrc 优先 .txt），
    * 命中返回内容与实际路径，未命中返回 null。用于本地曲目自动匹配。

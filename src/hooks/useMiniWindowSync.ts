@@ -119,7 +119,7 @@ export function useMiniWindowSync() {
           const subMap = new Map<number, string>()
           baseLines.forEach((line, i) => {
             /*
-             * v1.4.17-pre1 修根因：这里原本读的是 `(line as { ttext?: string }).ttext`，
+             * v1.4.16-pre4 修根因：这里原本读的是 `(line as { ttext?: string }).ttext`，
              * 而 LyricLine 的译文真名是 `translation`（lyrics.ts:26）——
              * `ttext` 全项目仅此一处，永远取到 undefined，于是官方 tlyric 译文
              * 从来没有进过歌词窗：开关打开也只是白开。
