@@ -63,6 +63,15 @@ export function useMiniWindowSync() {
     lines: { time: number; text: string; sub?: string }[]
     synced: boolean
     noLyric: boolean
+    /**
+     * v1.4.16-pre5：这批歌词属于哪首歌。
+     *
+     * 歌词窗只认「trackId === 当前曲目 id」的 lines，其余一律当作没有歌词。
+     * 这是一道兜底：即使某条路径漏了清空，也不会把上一首的词显示出来。
+     */
+    trackId?: string
+    /** 正在匹配歌词（与播放页的 'loading' 态对应） */
+    loading?: boolean
   }>({
     lines: [],
     synced: false,
@@ -102,9 +111,21 @@ export function useMiniWindowSync() {
     let cancelled = false
     const track = player.currentTrack
     if (!track) {
-      setLyrics({ lines: [], synced: false, noLyric: false })
+      setLyrics({ lines: [], synced: false, noLyric: false, trackId: undefined })
       return
     }
+    /*
+     * v1.4.16-pre5 修「显示上一首歌的歌词」：
+     *
+     * 旧实现切歌后直接开始拉新歌词，**没有先清空**上一首的 lines。
+     * 拉取是异步的（本地歌词要读盘、联网要搜索），这段空窗期里歌词窗
+     * 拿到的仍是上一首的 lines，于是「歌已经换了、词还是旧的」。
+     * 播放页因为有 loading 态所以看起来正常，两边表现不一致。
+     *
+     * 现在切歌立刻清空并进入 loading，歌词窗据此显示「匹配歌词中」，
+     * 与播放页口径统一。
+     */
+    setLyrics({ lines: [], synced: false, noLyric: false, trackId: track.id, loading: true })
     getLyricForTrack(track)
       .then(async (res) => {
         if (cancelled) return
@@ -143,10 +164,19 @@ export function useMiniWindowSync() {
           withSub = attachSubLines(baseLines, subMap)
         }
         // v1.4.5：透传 noLyric（用户主动「不显示歌词」），歌词窗据此显示「无歌词」
-        setLyrics({ lines: withSub, synced: Boolean(res?.synced), noLyric: Boolean(res?.noLyric) })
+        // v1.4.16-pre5：带上 trackId，歌词窗据此确认「这批词属于当前这首歌」
+        setLyrics({
+          lines: withSub,
+          synced: Boolean(res?.synced),
+          noLyric: Boolean(res?.noLyric),
+          trackId: track.id,
+          loading: false,
+        })
       })
       .catch(() => {
-        if (!cancelled) setLyrics({ lines: [], synced: false, noLyric: false })
+        if (!cancelled) {
+          setLyrics({ lines: [], synced: false, noLyric: false, trackId: track.id, loading: false })
+        }
       })
     return () => {
       cancelled = true
@@ -167,6 +197,9 @@ export function useMiniWindowSync() {
     duration,
     lyricLines: lyrics.lines,
     synced: lyrics.synced,
+    // v1.4.16-pre5：曲目归属与加载态一起下发，歌词窗据此拒绝显示上一首的词
+    lyricTrackId: lyrics.trackId,
+    lyricLoading: lyrics.loading,
     theme,
     lyricTextColor: settings.lyricTextColor,
     lyricControlColor: settings.lyricControlColor,
@@ -188,6 +221,8 @@ export function useMiniWindowSync() {
     duration,
     lyrics.lines,
     lyrics.synced,
+    lyrics.trackId,
+    lyrics.loading,
     theme,
     settings.lyricTextColor,
     settings.lyricControlColor,

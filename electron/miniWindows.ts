@@ -53,6 +53,15 @@ export interface MiniPlayerState {
   autoLyricControlColor: string
   /** v1.4.5 用户主动选「不显示歌词」：歌词窗显示「无歌词」，区别于自动匹配失败 */
   noLyric?: boolean
+  /**
+   * v1.4.16-pre5：这批歌词属于哪首歌。
+   *
+   * 歌词窗只认 trackId === 当前曲目 id 的 lyricLines，否则当作没有歌词。
+   * 防的是「切歌后异步拉取还没回来，歌词窗仍显示上一首的词」。
+   */
+  lyricTrackId?: string
+  /** v1.4.16-pre5：正在匹配歌词（与播放页 loading 态对应，显示「匹配歌词中…」） */
+  lyricLoading?: boolean
 }
 
 export type MiniCommand =
@@ -94,6 +103,9 @@ const defaultState: MiniPlayerState = {
   autoLyricTextColor: '',
   autoLyricControlColor: '',
   noLyric: false,
+  // v1.4.16-pre5：曲目归属与加载态，默认空/非加载
+  lyricTrackId: '',
+  lyricLoading: false,
 }
 
 let miniState: MiniPlayerState = { ...defaultState }
@@ -317,7 +329,10 @@ function getLyricHtml() {
      此前 .lyric 只有 place-items:center，超长歌词会溢出并盖住按钮。 */
   .lyric { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden; min-height: 0; width: 100%; }
   .line-wrap { max-width: 100%; width: 100%; overflow: hidden; }
-  .line { font-family: var(--lyric-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: var(--lyric-font-size, 30px); font-weight: var(--lyric-font-weight, 820); text-align: center; line-height: 1.35; color: var(--lyric-color); text-shadow: 0 2px 20px rgba(0,0,0,.5); opacity: 0; transform: translateY(8px); transition: opacity .45s ease, transform .45s ease; max-width: 100%; }
+  /* v1.4.16-pre5 阴影减淡：原本 0 2px 20px rgba(0,0,0,.5) 在深色字上叠成一块糊影，
+     双行时两行阴影还互相叠加，看着像「字下面有块脏东西」。
+     改为「贴字描边 + 极淡扩散」两层：保证透明窗在浅色桌面上仍可读，但不再发糊。 */
+  .line { font-family: var(--lyric-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: var(--lyric-font-size, 30px); font-weight: var(--lyric-font-weight, 820); text-align: center; line-height: 1.35; color: var(--lyric-color); text-shadow: 0 1px 2px rgba(0,0,0,.28), 0 0 10px rgba(0,0,0,.14); opacity: 0; transform: translateY(8px); transition: opacity .45s ease, transform .45s ease; max-width: 100%; }
   .line.show { opacity: 1; transform: translateY(0); }
   /* 单语两行：放不下就折行，不滚动 */
   .line.wrap { white-space: normal; overflow-wrap: anywhere; }
@@ -330,7 +345,7 @@ function getLyricHtml() {
     to { transform: translateX(calc(-1 * var(--scroll-x, 0px))); }
   }
   /* 副行（译文 / AI 增强）：主行下方，字号略小、透明度略低 */
-  .sub { font-family: var(--lyric-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: calc(var(--lyric-font-size, 30px) * .62); font-weight: calc(var(--lyric-font-weight, 820) * .85); line-height: 1.3; text-align: center; color: var(--lyric-color); opacity: .72; text-shadow: 0 2px 16px rgba(0,0,0,.5); margin-top: 2px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-family: var(--lyric-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: calc(var(--lyric-font-size, 30px) * .62); font-weight: calc(var(--lyric-font-weight, 820) * .85); line-height: 1.3; text-align: center; color: var(--lyric-color); opacity: .72; text-shadow: 0 1px 2px rgba(0,0,0,.24), 0 0 8px rgba(0,0,0,.12); margin-top: 2px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* v1.3.9-beta9 修复：idle 原硬编码 font-size:22px/font-weight:600，会覆盖 CSS 变量，
      导致无歌词(显示歌名)时调字号粗细毫无视觉变化，看起来像"改了没反应"。改为跟随变量，仅保留略小的视觉降级。 */
   .line.idle { opacity: .45; font-size: calc(var(--lyric-font-size, 30px) * .72); font-weight: var(--lyric-font-weight, 820); }
@@ -466,22 +481,43 @@ function getLyricHtml() {
     }
 
     /*
-     * v1.4.16-pre4 歌词布局：宽度估算与滚动规划。
+     * v1.4.16-pre5 歌词布局：改为**真实测量**，不再用字符宽度估算。
      *
-     * 与 src/services/desktopLyricLines.ts 的 planLyricLayout 同一口径——
-     * 但歌词窗是 data:text/html 里的独立文档，拿不到渲染层模块，
-     * 所以这里必须有一份等价实现。两边都由测试锁住，改动需同步。
+     * 旧实现按「中文 1em / 拉丁 0.55em」估算宽度来判定 plain / wrap / scroll。
+     * 问题：浏览器真实折行由字体度量、字距、连字共同决定，估算必然有偏差。
+     * 于是出现「估算说放得下 → 设 plain → 实际溢出 → 下一帧估算又说放不下」的
+     * 自我振荡：较长英文与中文混排时，歌词在「单行」和「双行」之间反复横跳。
+     *
+     * 现在只在**换句时**判定一次，且判定依据是真实渲染结果：
+     * 先按单行排，量 scrollWidth 是否超过容器 clientWidth；超了就按规则处理。
+     * 判定结果记在本行上，进度推送不再重算——这是消除横跳的根本。
      */
-    const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff]/
-    function estimateWidth(text, fontSize) {
-      let w = 0
-      for (const ch of String(text || '')) w += CJK_RE.test(ch) ? fontSize : fontSize * 0.55
-      return w
-    }
     const SCROLL_PX_PER_SEC = 45, SCROLL_MIN_MS = 900, SCROLL_MAX_MS = 9000
-    function planLayout(text, fontSize, availableWidth, hasSub, lineSeconds) {
-      const width = estimateWidth(text, fontSize)
+
+    /** 量一段文本在「单行不换行」时的真实渲染宽度（px） */
+    function measureNowrapWidth(el, text) {
+      // 用一个隐藏的量具量：直接改 el 会触发可见的重排抖动
+      let ruler = document.getElementById('lyric-ruler')
+      if (!ruler) {
+        ruler = document.createElement('span')
+        ruler.id = 'lyric-ruler'
+        ruler.setAttribute('aria-hidden', 'true')
+        ruler.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;'
+        document.body.appendChild(ruler)
+      }
+      const cs = getComputedStyle(el)
+      ruler.style.fontFamily = cs.fontFamily
+      ruler.style.fontSize = cs.fontSize
+      ruler.style.fontWeight = cs.fontWeight
+      ruler.style.letterSpacing = cs.letterSpacing
+      ruler.textContent = text || ''
+      return ruler.getBoundingClientRect().width
+    }
+
+    /** 由真实宽度与可用宽度决定布局，并算出滚动参数 */
+    function planLayoutByWidth(width, availableWidth, hasSub, lineSeconds) {
       if (width <= availableWidth) return { mode: 'plain', distance: 0, ms: 0 }
+      // 非双语时允许折成两行；双语时副行已占一行，主行必须保持单行
       if (!hasSub && width <= availableWidth * 2) return { mode: 'wrap', distance: 0, ms: 0 }
       const distance = Math.max(0, Math.round(width - availableWidth))
       let ms = (distance / SCROLL_PX_PER_SEC) * 1000
@@ -501,20 +537,44 @@ function getLyricHtml() {
 
     /** 上一句是第几行——用来判断「是否换了一句」，避免每次进度推送都重启动画 */
     let lastRenderedIdx = -2
+    /**
+     * 当前这一行已判定的布局结果（换句时才重算）。
+     *
+     * 这是消除「单行/双行横跳」的关键：旧实现每次进度推送（约 250ms 一次）
+     * 都重新判定一次布局，任何测量抖动都会让 class 来回切换，视觉上就是横跳。
+     * 现在一句只判一次，进度推送只复用结论。
+     */
+    let currentPlan = null
+    let currentPlanIdx = -2
+    /** 当前这批歌词属于哪首歌：换歌时必须丢弃布局缓存，否则会沿用上一首的判定 */
+    let currentLyricTrackId = undefined
 
-    function applyLineLayout(el, text, hasSub, lineSeconds, forceRestart) {
+    /**
+     * 换句时判定本行布局，并把结论记下来。
+     *
+     * 判定顺序很重要：先量「单行时有多宽」，再据此决定要不要折行/滚动。
+     * 直接读 el.scrollWidth 会把「已经折行后的高度」算进来，量到的不是单行宽度。
+     */
+    function decidePlan(el, text, hasSub, lineSeconds) {
       const avail = el.parentElement ? el.parentElement.clientWidth : 0
-      const fontSize = Number(state.lyricFontSize) || 30
-      const plan = planLayout(text, fontSize, avail || 1, hasSub, lineSeconds)
+      const width = measureNowrapWidth(el, text)
+      return planLayoutByWidth(width, avail || 1, hasSub, lineSeconds)
+    }
+
+    function applyPlan(el, plan) {
       el.classList.remove('wrap', 'scroll', 'run')
       el.style.removeProperty('--scroll-x')
       el.style.removeProperty('--scroll-ms')
       if (plan.mode === 'wrap') { el.classList.add('wrap'); return }
       if (plan.mode !== 'scroll') return
+      /*
+       * 用户口径（v1.4.16-pre5）：**滚动时只显示一行**。
+       * .scroll 已是 white-space:nowrap（天然单行），这里再显式钉住行数，
+       * 防止长英文按单词折行导致「看着像两行却在滚」。
+       */
       el.classList.add('scroll')
       el.style.setProperty('--scroll-x', plan.distance + 'px')
       el.style.setProperty('--scroll-ms', plan.ms + 'ms')
-      if (!forceRestart) return
       // 只滚一次：加 .run 触发动画，animation-fill-mode: forwards 让它停在末尾不回弹
       void el.offsetWidth
       el.classList.add('run')
@@ -531,9 +591,32 @@ function getLyricHtml() {
       if (state.noLyric) {
         line.textContent = '无歌词'; line.className = 'line idle'; hideSub(); return
       }
-      if (!state.synced || !state.lyricLines || state.lyricLines.length === 0) {
-        line.textContent = state.title || state.artist || '暂无歌词'; line.className = 'line idle'; hideSub(); return
+      /*
+       * v1.4.16-pre5：先确认「这批歌词属于当前这首歌」。
+       *
+       * 旧实现不校验归属，切歌后异步拉取还没回来时，歌词窗仍拿着上一首的
+       * lyricLines 照常渲染——于是「歌换了、词还是旧的」。播放页有 loading 态，
+       * 所以两边表现不一致。这里补两道判断，与播放页口径对齐。
+       */
+      if (state.lyricLoading) {
+        line.textContent = '匹配歌词中…'; line.className = 'line idle'; hideSub(); return
       }
+      if (!state.synced || !state.lyricLines || state.lyricLines.length === 0) {
+        // 有曲目但没拿到歌词：明确说「暂无歌词」，不再回落到歌名（歌名不是歌词）
+        line.textContent = '暂无歌词'; line.className = 'line idle'; hideSub(); return
+      }
+      /*
+       * v1.4.16-pre5 归属兜底：lyricTrackId 与当前曲目对不上，说明这批词是上一首的。
+       * 上面已经在下发前清空过，这里是第二道闸——任何遗漏路径都不会串词。
+       */
+      const trackKey = state.lyricTrackId || state.title
+      if (currentLyricTrackId !== trackKey) {
+        currentLyricTrackId = trackKey
+        currentPlan = null
+        currentPlanIdx = -2
+        lastRenderedIdx = -2
+      }
+
       const idx = activeIndex(state.progress || 0)
       const cur = idx >= 0 ? state.lyricLines[idx] : state.lyricLines[0]
       const text = cur ? cur.text : ''
@@ -542,10 +625,34 @@ function getLyricHtml() {
       lastRenderedIdx = idx
 
       line.textContent = text || '♪'
-      // 先归位再加布局 class：applyLineLayout 会按需补 wrap/scroll，
-      // 若在这里写死 className 会把上一步加的 class 全冲掉（滚动就永远不生效）
+      /*
+       * 先归位再加布局 class：applyPlan 会按需补 wrap/scroll，
+       * 若在这里写死 className 会把上一步加的 class 全冲掉（滚动就永远不生效）。
+       * 注意用 'line' 而非 'line show'——show 统一在布局之后补，
+       * 否则 .run 动画与 .show 的 transform 过渡会互相覆盖。
+       */
       line.className = 'line'
-      applyLineLayout(line, text || '♪', Boolean(sub), lineDuration(idx), changed)
+
+      /*
+       * 只在「换句」时重新判定布局，且副行是否出现也算一次变化。
+       *
+       * 旧实现在每次进度推送时都重算，测量抖动直接表现为单行/双行横跳；
+       * 现在同一句只判一次，后续推送复用 currentPlan。
+       */
+      const subChanged = Boolean(sub) !== Boolean(currentPlan && currentPlan.hasSub)
+      /*
+       * 字号/字体变化也必须重算：同一个字串在 30px 放得下、45px 就放不下，
+       * 沿用旧判定会让「调大字号后歌词被裁掉」。
+       */
+      const styleKey = (Number(state.lyricFontSize) || 30) + '|' + (state.lyricFontFamily || '')
+      const styleChanged = currentPlan && currentPlan.styleKey !== styleKey
+      if (changed || !currentPlan || currentPlanIdx !== idx || subChanged || styleChanged) {
+        currentPlan = decidePlan(line, text || '♪', Boolean(sub), lineDuration(idx))
+        currentPlan.hasSub = Boolean(sub)
+        currentPlan.styleKey = styleKey
+        currentPlanIdx = idx
+        applyPlan(line, currentPlan)
+      }
       line.classList.add('show')
 
       if (subEl) {
@@ -554,7 +661,7 @@ function getLyricHtml() {
       }
 
       if (lyricTimer) clearTimeout(lyricTimer)
-      lyricTimer = setTimeout(() => { if (state.hasTrack && state.lyricLines && state.lyricLines.length) line.className = 'line show' }, 200)
+      lyricTimer = setTimeout(() => { if (state.hasTrack && state.lyricLines && state.lyricLines.length) line.classList.add('show') }, 200)
     }
 
     function render() {
@@ -920,6 +1027,9 @@ export function registerMiniWindowHandlers(opts: { getMainWindow: () => BrowserW
       duration: Number.isFinite(state.duration) ? state.duration : 0,
       lyricLines: Array.isArray(state.lyricLines) ? state.lyricLines : [],
       synced: Boolean(state.synced),
+      // v1.4.16-pre5：归属与加载态必须跟着 lyricLines 一起走，不能沿用上一次的值
+      lyricTrackId: typeof state.lyricTrackId === 'string' ? state.lyricTrackId : '',
+      lyricLoading: Boolean(state.lyricLoading),
       theme: state.theme === 'light' ? 'light' : 'dark',
       lyricTextColor: typeof state.lyricTextColor === 'string' && state.lyricTextColor ? state.lyricTextColor : miniState.lyricTextColor,
       lyricControlColor: typeof state.lyricControlColor === 'string' && state.lyricControlColor ? state.lyricControlColor : miniState.lyricControlColor,

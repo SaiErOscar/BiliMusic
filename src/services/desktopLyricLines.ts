@@ -112,13 +112,22 @@ const SCROLL_MAX_MS = 9000
 /**
  * 决定一句歌词该怎么摆。
  *
- * 用户的规则（v1.4.16-pre4）：
+ * 用户的规则（v1.4.16-pre4 定，pre5 补两条）：
  * - **非双语**时允许占两行，不要因为一行放不下就滚动；
  * - **双语**时主行 + 副行已经是两行，主行放不下才滚动；
- * - 真要滚动时，时长按「这句唱多久」与「要滚多远」一起算，**只滚一次不循环**。
+ * - 真要滚动时，时长按「这句唱多久」与「要滚多远」一起算，**只滚一次不循环**；
+ * - **滚动时必须只显示一行**（pre5，用户明确要求）。
+ *
+ * v1.4.16-pre5 重要变更：优先使用调用方传入的**真实测量宽度**。
+ *
+ * 旧实现只按字符估算，而浏览器真实折行由字体度量、字距、连字决定，估算必然有偏差。
+ * 歌词窗因此出现「估算说放得下 → 设单行 → 实际溢出 → 下一帧又说放不下」的
+ * 自我振荡：较长英文与中文混排时在单行/双行之间反复横跳。
  *
  * @param hasSub 是否带副行（双语）。副行固定占一行，因此会挤压主行的可用行数。
  * @param lineSeconds 这句歌词的演唱时长（秒）。未知或 <= 0 时只用距离估算。
+ * @param measuredWidth 真实渲染宽度（px）。歌词窗用 getBoundingClientRect 量得，
+ *        传了就用它，没传才退回字符估算（纯函数测试、无 DOM 环境）。
  */
 export function planLyricLayout(options: {
   text: string
@@ -126,9 +135,12 @@ export function planLyricLayout(options: {
   availableWidth: number
   hasSub: boolean
   lineSeconds?: number
+  measuredWidth?: number
 }): LyricLayoutPlan {
-  const { text, fontSize, availableWidth, hasSub, lineSeconds = 0 } = options
-  const width = estimateTextWidth(text, fontSize)
+  const { text, fontSize, availableWidth, hasSub, lineSeconds = 0, measuredWidth } = options
+  const width = typeof measuredWidth === 'number' && Number.isFinite(measuredWidth) && measuredWidth >= 0
+    ? measuredWidth
+    : estimateTextWidth(text, fontSize)
   const fitsOneLine = width <= availableWidth
 
   if (fitsOneLine) {
