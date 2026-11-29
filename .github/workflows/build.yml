@@ -85,109 +85,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  android:
-    name: Android (Capacitor)
-    runs-on: ubuntu-latest
-    env:
-      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Setup JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # runner 镜像预装 cmdline-tools 已升到 22.0；action 默认锁旧版 11076708 会触发重新下载+刷新 SDK 仓库索引超时。显式指定预装版本跳过下载
-          cmdline-tools-version: '15859902'
-          # action 的 packages 默认值是 'tools platform-tools'，Google 已下架 legacy 的 'tools' 包，
-          # 导致 sdkmanager 报 "Failed to find package 'tools'" 使本步骤秒挂。显式只装 platform-tools 绕开。
-          packages: 'platform-tools'
-
-      - name: Install SDK Platform 36
-        run: sdkmanager "platforms;android-36"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build web renderer
-        run: npm run build:web
-
-      - name: Sync Capacitor to Android
-        run: npx cap sync android
-
-      - name: Restore release keystore
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/bilimusic-release.keystore
-
-      - name: Generate keystore.properties
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        run: |
-          printf 'storeFile=../bilimusic-release.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
-            "${{ secrets.ANDROID_STORE_PASSWORD }}" \
-            "${{ secrets.ANDROID_KEY_ALIAS }}" \
-            "${{ secrets.ANDROID_KEY_PASSWORD }}" > android/keystore.properties
-
-      - name: Build debug APK
-        working-directory: android
-        run: bash gradlew assembleDebug --no-daemon
-
-      - name: Build release APK
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        working-directory: android
-        run: bash gradlew assembleRelease --no-daemon
-
-      - name: Build release AAB
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        working-directory: android
-        run: bash gradlew bundleRelease --no-daemon
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload release APK
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-release-apk
-          path: android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload release AAB
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-release-aab
-          path: android/app/build/outputs/bundle/release/*.aab
-          if-no-files-found: error
-          retention-days: 14
-
+  # v1.4.16-pre6（用户决定）：安卓端暂停发布。
+  #
+  # 原因：移动端缺少真机测试条件，Capacitor 打包出的应用实际不可用，
+  # 继续发布只会给出一个装得上但用不了的包。代码与 android/ 目录原样保留
+  # （不删、不改、不引入新的平台耦合），将来恢复时把本 job 与 release 里
+  # 两个 Download Android 步骤恢复即可。
+  #
+  # 鸿蒙不在此列：它走 harmony:prepare / harmony:build 独立链路，
+  # 且目标是一次开发多端部署，与 Capacitor 安卓包不是同一套方案。
   release:
     name: Publish GitHub Release
-    needs: [build, android]
+    needs: [build]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
-    env:
-      HAS_RELEASE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       # 发布说明从仓库里的 release-notes/<version>.md 读，故必须先检出。
       # 该目录只放发布说明，不参与构建。
@@ -211,20 +122,6 @@ jobs:
           path: release-assets
           pattern: 'dist-*'
           merge-multiple: true
-
-      - name: Download Android release APK
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: android-release-apk
-          path: release-assets
-
-      - name: Download Android release AAB
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: android-release-aab
-          path: release-assets
 
       - name: Publish release assets
         # latest*.yml + 安装包 + blockmap + ota.json + renderer-<v>.asar 一并发布；

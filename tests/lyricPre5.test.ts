@@ -133,7 +133,8 @@ describe('切歌不串词：立即清空 + 归属校验 + 加载态', () => {
   })
 
   it('拿不到歌词时显示「暂无歌词」，不再回落成歌名', () => {
-    expect(mini).toMatch(/line\.textContent = '暂无歌词'/)
+    // v1.4.16-pre6：四种占位态统一走 idle() 入口，写法从 textContent 赋值改为调用
+    expect(mini).toMatch(/idle\('暂无歌词'\)/)
     // 旧的「回落到歌名」写法必须消失
     expect(mini).not.toMatch(/line\.textContent = state\.title \|\| state\.artist \|\| '暂无歌词'/)
   })

@@ -480,6 +480,26 @@ function getLyricHtml() {
       return res
     }
 
+    /**
+     * v1.4.16-pre6：无逐行时间轴（纯文本歌词）时的当前行。
+     *
+     * 这类歌词每行 time 都是 -1（lyrics.ts 的 plainToLines）。二分查找用
+     * lines[mid].time <= t 会把所有 -1 都算作「已过」，返回最后一行——
+     * 于是整首歌只显示最后一句，且永远不动。
+     *
+     * 这里按「总时长 / 行数」平均分配：无时间轴时至少能顺序滚过全文，
+     * 比钉死在最后一行有用得多。
+     */
+    function activeIndexUnsynced() {
+      const lines = state.lyricLines || []
+      if (!lines.length) return 0
+      const total = Number(state.duration) || 0
+      const pos = Number(state.progress) || 0
+      if (total <= 0) return 0
+      const ratio = Math.min(0.9999, Math.max(0, pos / total))
+      return Math.min(lines.length - 1, Math.floor(ratio * lines.length))
+    }
+
     /*
      * v1.4.16-pre5 歌词布局：改为**真实测量**，不再用字符宽度估算。
      *
@@ -526,10 +546,19 @@ function getLyricHtml() {
       return { mode: 'scroll', distance, ms }
     }
 
-    /** 当前这句的演唱时长：下一行时间 - 本行时间（末行未知则返回 0） */
+    /**
+     * 当前这句的演唱时长（秒）。未知返回 0，调用方按纯距离算滚动时长。
+     *
+     * v1.4.16-pre6：无时间轴歌词的 time 全是 -1，相减得 0，滚动时长只能按距离算。
+     * 这类歌词改用「总时长 / 行数」估算每句时长，滚动才能跟得上节奏。
+     */
     function lineDuration(idx) {
       const lines = state.lyricLines || []
       if (idx < 0 || idx >= lines.length) return 0
+      if (!state.synced) {
+        const total = Number(state.duration) || 0
+        return total > 0 && lines.length > 0 ? total / lines.length : 0
+      }
       const next = lines[idx + 1]
       if (!next || typeof next.time !== 'number') return 0
       return Math.max(0, next.time - lines[idx].time)
@@ -584,12 +613,26 @@ function getLyricHtml() {
       const line = $('line')
       const subEl = $('sub')
       const hideSub = () => { if (subEl) { subEl.style.display = 'none'; subEl.textContent = '' } }
+      /*
+       * v1.4.16-pre6：进入 idle 分支时必须把上一次的布局 class 与滚动变量清掉。
+       *
+       * 旧实现只改 className，它能清掉 wrap/scroll，
+       * 但 CSS 自定义属性 --scroll-x / --scroll-ms 与 .run 留下的 transform 不会自己消失，
+       * 于是「暂无歌词」这类占位文字可能带着上一句的位移量停在半截。
+       */
+      const idle = (text) => {
+        line.className = 'line idle'
+        line.style.removeProperty('--scroll-x')
+        line.style.removeProperty('--scroll-ms')
+        line.textContent = text
+        hideSub()
+      }
       if (!state.hasTrack) {
-        line.textContent = '未在播放'; line.className = 'line idle'; hideSub(); return
+        idle('未在播放'); return
       }
       // v1.4.5：用户主动选「不显示歌词」→ 显示「无歌词」（区别于自动匹配失败时的标题回落）
       if (state.noLyric) {
-        line.textContent = '无歌词'; line.className = 'line idle'; hideSub(); return
+        idle('无歌词'); return
       }
       /*
        * v1.4.16-pre5：先确认「这批歌词属于当前这首歌」。
@@ -599,17 +642,23 @@ function getLyricHtml() {
        * 所以两边表现不一致。这里补两道判断，与播放页口径对齐。
        */
       if (state.lyricLoading) {
-        line.textContent = '匹配歌词中…'; line.className = 'line idle'; hideSub(); return
+        idle('匹配歌词中…'); return
       }
-      if (!state.synced || !state.lyricLines || state.lyricLines.length === 0) {
+      if (!state.lyricLines || state.lyricLines.length === 0) {
         // 有曲目但没拿到歌词：明确说「暂无歌词」，不再回落到歌名（歌名不是歌词）
-        line.textContent = '暂无歌词'; line.className = 'line idle'; hideSub(); return
+        idle('暂无歌词'); return
       }
       /*
-       * v1.4.16-pre5 归属兜底：lyricTrackId 与当前曲目对不上，说明这批词是上一首的。
-       * 上面已经在下发前清空过，这里是第二道闸——任何遗漏路径都不会串词。
+       * 归属校验（pre5 建，pre6 收紧）。
+       *
+       * lyricTrackId 与当前曲目对不上 → 这批词是上一首的，丢弃布局缓存重来。
+       * 下发前已清空过一次，这里是第二道闸，任何遗漏路径都不会串词。
+       *
+       * pre6 修：不再回落到 state.title 判归属。title 在两首歌之间可能相同
+       * （同名单曲、live/伴奏版同名），会让「归属没变」误判，从而沿用上一首的
+       * wrap/scroll 结论。只用 lyricTrackId；为空就当作未知，宁可多重置一次。
        */
-      const trackKey = state.lyricTrackId || state.title
+      const trackKey = state.lyricTrackId || ''
       if (currentLyricTrackId !== trackKey) {
         currentLyricTrackId = trackKey
         currentPlan = null
@@ -617,7 +666,9 @@ function getLyricHtml() {
         lastRenderedIdx = -2
       }
 
-      const idx = activeIndex(state.progress || 0)
+      const idx = state.synced
+        ? activeIndex(state.progress || 0)
+        : activeIndexUnsynced()
       const cur = idx >= 0 ? state.lyricLines[idx] : state.lyricLines[0]
       const text = cur ? cur.text : ''
       const sub = cur && cur.sub ? String(cur.sub).trim() : ''
@@ -660,8 +711,18 @@ function getLyricHtml() {
         else { subEl.style.display = 'none'; subEl.textContent = '' }
       }
 
+      /*
+       * v1.4.16-pre6 修：这个定时器原本会在 200ms 后把 .show 补回去，
+       * 但它用的是闭包里的 line 引用，而 if 分支只判了 hasTrack/lyricLines——
+       * 切到「无歌词」分支后仍可能给 idle 元素加 .show，让占位文字亮起来。
+       * 现在同时要求「当前仍处于有歌词状态」，与 renderLyric 的分支判断一致。
+       */
       if (lyricTimer) clearTimeout(lyricTimer)
-      lyricTimer = setTimeout(() => { if (state.hasTrack && state.lyricLines && state.lyricLines.length) line.classList.add('show') }, 200)
+      lyricTimer = setTimeout(() => {
+        if (!state.hasTrack || state.noLyric || state.lyricLoading) return
+        if (!state.lyricLines || !state.lyricLines.length) return
+        line.classList.add('show')
+      }, 200)
     }
 
     function render() {
