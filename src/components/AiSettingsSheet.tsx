@@ -18,17 +18,20 @@
  * 全部由设置页通过 props 注入，避免把 AiSettings 的持久化逻辑复制一份。
  */
 import { ActionButton } from '@/components/AppleMusicPage'
+import AiAgentPanel from '@/components/AiAgentPanel'
 import AiConfigSheet, { type AiSheetTab } from '@/components/AiConfigSheet'
 import { loadAppSettings, updateAppSettings } from '@/utils/storage'
 import type { AiSettings, TitleCleanMode } from '@/types'
 
-/** 抽屉分区：推荐 / 画像 / 清洗 / 连接 */
-export type AiSettingsTab = 'recommend' | 'portrait' | 'clean' | 'connect'
+/** 抽屉分区：推荐 / 画像 / 清洗 / Agent / 开发 / 连接 */
+export type AiSettingsTab = 'recommend' | 'portrait' | 'clean' | 'agent' | 'dev' | 'connect'
 
 export const AI_SETTINGS_TABS: AiSheetTab<AiSettingsTab>[] = [
   { id: 'recommend', label: '推荐' },
   { id: 'portrait', label: '画像' },
   { id: 'clean', label: '清洗' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'dev', label: '开发' },
   { id: 'connect', label: '连接' },
 ]
 
@@ -217,6 +220,10 @@ export default function AiSettingsSheet({
           </span>
         </div>
       )}
+
+      {active === 'agent' && <AiAgentPanel tab="agent" />}
+
+      {active === 'dev' && <AiAgentPanel tab="dev" />}
 
       {active === 'connect' && (
         <>

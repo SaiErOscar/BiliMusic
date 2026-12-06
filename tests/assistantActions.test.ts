@@ -111,6 +111,10 @@ describe('动作注册表 · 设置项一一对应', () => {
     'themeSeedOverride',
     'lyricPresets',
     'equalizer',
+    // v1.4.17：这两个开关各对应一次「需二次确认」的用户决定，
+    // 只能由用户亲手确认开启，助手/Agent 一律只读
+    'aiAgentMode',
+    'aiLogEnabled',
   ]
     for (const field of SETTINGS_FIELDS) {
       const action = getAssistantAction(`settings.set-${field}`)

@@ -239,6 +239,8 @@ export async function pickExternalTracks(
     let judged: FilterJudgement[]
     try {
       const reply = await aiChat(settings, {
+    channel: 'other',
+    purpose: '候选校验',
         messages: buildFilterMessages(batch, context),
         temperature: 0.3,
         timeoutMs: 60000,

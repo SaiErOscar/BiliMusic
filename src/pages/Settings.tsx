@@ -1002,9 +1002,12 @@ export default function Settings() {
                   <ColorField value={settings.autoControlColor && settings.autoLyricControlColor ? settings.autoLyricControlColor : settings.lyricControlColor} onChange={(lyricControlColor) => setAppSettings({ lyricControlColor })} title={settings.autoControlColor ? '已启用自动颜色（背景采样）' : '点击从屏幕拾取按钮颜色'} disabled={settings.autoControlColor} />
                 </div>
               </SettingsRow>
-              <SettingsRow label="歌词字号" description="桌面歌词的文字大小（18-60px，桌面歌词窗内也可调）">
-                <input type="range" min={18} max={60} step={1} value={settings.lyricFontSize} onChange={(e) => setAppSettings({ lyricFontSize: Number(e.target.value) })} style={{ width: 140, accentColor: 'var(--color-primary)' }} />
-                <span style={{ marginLeft: 8, minWidth: 32, display: 'inline-block' }}>{settings.lyricFontSize}</span>
+              {/* v1.4.17：字号与背景透明度合成一行——板块有 7 行上限，单独加一行会超 */}
+              <SettingsRow label="歌词字号" description="桌面歌词的文字大小（18-60px）；右侧为背景透明度，0% 全透明（桌面歌词窗内也可调）">
+                <input type="range" min={18} max={60} step={1} value={settings.lyricFontSize} onChange={(e) => setAppSettings({ lyricFontSize: Number(e.target.value) })} style={{ width: 110, accentColor: 'var(--color-primary)' }} />
+                <span style={{ marginLeft: 6, minWidth: 28, display: 'inline-block' }}>{settings.lyricFontSize}</span>
+                <input type="range" min={0} max={100} step={1} value={settings.lyricBgOpacity} onChange={(e) => setAppSettings({ lyricBgOpacity: Number(e.target.value) })} style={{ width: 110, marginLeft: 10, accentColor: 'var(--color-primary)' }} />
+                <span style={{ marginLeft: 6, minWidth: 36, display: 'inline-block' }}>{settings.lyricBgOpacity}%</span>
               </SettingsRow>
               <SettingsRow label="歌词粗细" description="桌面歌词的文字粗细（400-900，桌面歌词窗内也可调）">
                 <input type="range" min={400} max={900} step={20} value={settings.lyricFontWeight} onChange={(e) => setAppSettings({ lyricFontWeight: Number(e.target.value) })} style={{ width: 140, accentColor: 'var(--color-primary)' }} />

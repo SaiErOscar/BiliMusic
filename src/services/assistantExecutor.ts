@@ -127,6 +127,8 @@ const SETTINGS_PREFIX = 'settings.set-'
 
 /** 数值型设置项的合理区间；未列出的数值项不限 */
 const NUMBER_RANGES: Record<string, { min: number; max: number }> = {
+  // v1.4.17：背景不透明度 0–100，0 是合法值（全透明）
+  lyricBgOpacity: { min: 0, max: 100 },
   lyricFontSize: { min: 8, max: 120 },
   lyricFontWeight: { min: 100, max: 900 },
   playbackRate: { min: 0.5, max: 2 },

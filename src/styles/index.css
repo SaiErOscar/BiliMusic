@@ -5238,6 +5238,76 @@ body {
   color: var(--color-muted-foreground);
 }
 
+/* v1.4.17：Agent 与 AI 日志相关样式 */
+.ai-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, #ff9800 45%, transparent);
+  background: color-mix(in srgb, #ff9800 10%, transparent);
+}
+.ai-confirm__title { font-size: 13.5px; font-weight: 700; color: #d2691e; }
+.ai-confirm__body { font-size: 12.5px; line-height: 1.6; color: var(--color-foreground); }
+.ai-confirm__actions { display: flex; gap: 9px; }
+.ai-confirm__btn {
+  flex: 1 1 0;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-confirm__btn--danger {
+  border-color: #d2691e;
+  background: color-mix(in srgb, #ff9800 22%, transparent);
+  color: #a84e00;
+}
+.ai-confirm__btn:hover { filter: brightness(1.05); }
+
+.ai-agent-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.ai-agent-tool {
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-border) 34%, transparent);
+  color: var(--color-muted-foreground);
+}
+.ai-agent-tool.risky {
+  background: color-mix(in srgb, #ff9800 16%, transparent);
+  color: #a84e00;
+}
+
+.ai-chat__images { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding: 0 2px 4px; }
+.ai-chat__image { position: relative; display: inline-block; }
+.ai-chat__image img { width: 52px; height: 52px; object-fit: cover; border-radius: 7px; border: 1px solid var(--color-border); display: block; }
+.ai-chat__image button {
+  position: absolute; top: -5px; right: -5px;
+  width: 17px; height: 17px; border-radius: 50%;
+  border: none; background: rgba(0, 0, 0, .72); color: #fff;
+  font-size: 11px; line-height: 1; cursor: pointer; display: grid; place-items: center;
+}
+.ai-chat__image-error { font-size: 12px; color: #e53935; }
+
+.ai-chat__agent {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 9px 11px; border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-border) 14%, transparent);
+}
+.ai-chat__agent-title { font-size: 11.5px; font-weight: 700; color: var(--color-muted-foreground); }
+.ai-chat__agent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.ai-chat__agent li { display: flex; gap: 8px; font-size: 12px; line-height: 1.45; }
+.ai-chat__agent li.ok .ai-chat__agent-tool { color: #2e9e5b; }
+.ai-chat__agent li.fail .ai-chat__agent-tool { color: #e53935; }
+.ai-chat__agent-tool { font-weight: 650; flex: none; }
+.ai-chat__agent-msg { color: var(--color-muted-foreground); overflow: hidden; text-overflow: ellipsis; }
+
+
 /* 批量下载：当前文件无百分比事件时的 indeterminate 进度条 */
 .batch-indeterminate {
   height: 100%;

@@ -300,6 +300,8 @@ export function parseCleanedTitle(reply: string): string {
 /** 独立一次请求：一次只洗一个标题，避免批量导致串行错位 */
 async function cleanTitleByAi(raw: string, config: AiSettings): Promise<string> {
   const reply = await aiChat(config, {
+      channel: 'title-clean',
+      purpose: '标题清洗',
     messages: [
       { role: 'system', content: TITLE_CLEAN_SYSTEM_PROMPT },
       { role: 'user', content: raw },
@@ -439,6 +441,8 @@ async function cleanTitleBatchByAi(
   config: AiSettings,
 ): Promise<Map<number, string>> {
   const reply = await aiChat(config, {
+      channel: 'title-clean',
+      purpose: '标题清洗',
     messages: buildTitleCleanBatchMessages(batch),
     temperature: 0.2,
     // 一批比单条慢，超时放宽；失败只是退回规则清洗，不阻断下载

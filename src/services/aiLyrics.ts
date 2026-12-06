@@ -232,6 +232,8 @@ export async function enhanceLyrics(
   if (batches.length === 1) {
     try {
       const reply = await aiChat(config, {
+      channel: 'lyrics',
+      purpose: '歌词增强',
         messages: buildMessages(mode, batches[0], meta.title, meta.artist, contextText),
         temperature: 0.3,
         timeoutMs: 90000,
@@ -254,6 +256,8 @@ export async function enhanceLyrics(
     const translated = Array.from(result.entries()).map(([index, text]) => ({ index, text }))
     try {
       const reply = await aiChat(config, {
+      channel: 'lyrics',
+      purpose: '歌词增强',
         messages: buildMessages(mode, batch, meta.title, meta.artist, contextText, {
           batchIndex: i,
           totalBatches: batches.length,

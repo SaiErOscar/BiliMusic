@@ -11,6 +11,7 @@
 
 import { platform } from '@/platform'
 import { recordUsage } from '@/services/aiUsage'
+import { logAiCall, type AiLogChannel } from '@/services/aiLog'
 import type { AiProviderConfig, AiSettings } from '@/types'
 
 /** 该环境是否支持 AI（桌面端才有主进程加密存储） */
@@ -128,7 +129,13 @@ export async function aiFetchJson(config: AiProviderConfig, path: string, timeou
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
-  content: string
+  /**
+   * v1.4.17：支持多模态内容数组（文本 + 图片）。
+   *
+   * 只有确认模型支持视觉后才会传数组（判定见 services/aiVision），
+   * 其余情况一律传字符串，既有调用方零改动。
+   */
+  content: string | unknown[]
 }
 
 export interface AiChatOptions {
@@ -137,6 +144,15 @@ export interface AiChatOptions {
   temperature?: number
   /** 超时毫秒，缺省 60 秒（LLM 首字可能很慢） */
   timeoutMs?: number
+  /**
+   * v1.4.17-pre4：这条调用属于哪个 AI 功能，供「AI 对话日志」分类。
+   *
+   * 不传时记作 other——宁可分类不准，也不能因为调用方忘了标注就丢掉日志：
+   * 用户开日志就是为了「所有 AI 功能的输入输出」都能看到。
+   */
+  channel?: AiLogChannel
+  /** 这次调用在做什么（一句话，进日志标题）。不传时用通道默认描述 */
+  purpose?: string
 }
 
 /**
@@ -160,7 +176,63 @@ export function resolveChatUrl(baseUrl: string): string {
  * 错误一律抛出带可读原因的中文 Error（缺配置 / 401 / 404 / 超时 / 网络），
  * 让设置页的「测试连接」能直接展示给人看，而不是抛原始 JSON。
  */
+/**
+ * v1.4.17-pre4：把一次 AI 调用的输入输出写进「AI 对话日志」。
+ *
+ * 集中在这里而不是各调用点各写一遍：aiChat 是全部 AI 功能的唯一出口，
+ * 挂在出口上才能保证「所有 AI 功能的输入输出」真的都被记录，
+ * 包括将来新加的调用方——它们什么都不用做就自动有了日志。
+ */
+/** 把可能的多模态 content 压成可读文本（日志与用量统计共用） */
+function contentToText(content: AiChatMessage['content']): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((part) => {
+      const p = part as { type?: string; text?: string }
+      if (p?.type === 'text') return p.text || ''
+      if (p?.type === 'image_url') return '[图片]'
+      return ''
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+function describeInput(options: AiChatOptions): string {
+  return options.messages
+    .map((m) => `[${m.role}]\n${contentToText(m.content)}`)
+    .join('\n\n')
+}
+
 export async function aiChat(config: AiSettings, options: AiChatOptions): Promise<string> {
+  const startedAt = Date.now()
+  const channel = options.channel || 'other'
+  const purpose = options.purpose || 'AI 调用'
+  try {
+    const text = await aiChatInner(config, options)
+    logAiCall({
+      channel,
+      title: purpose,
+      input: describeInput(options),
+      output: text,
+      ms: Date.now() - startedAt,
+    })
+    return text
+  } catch (err) {
+    // 失败也要记：用户开日志往往正是为了查「为什么这次没结果」
+    logAiCall({
+      channel,
+      title: purpose,
+      input: describeInput(options),
+      output: '',
+      error: err instanceof Error ? err.message : String(err),
+      ms: Date.now() - startedAt,
+    })
+    throw err
+  }
+}
+
+async function aiChatInner(config: AiSettings, options: AiChatOptions): Promise<string> {
   /*
    * v1.4.13-pre7 修正：WorkBuddy 分支必须排在 baseUrl/apiKey/model 三项检查之前。
    *
@@ -177,7 +249,7 @@ export async function aiChat(config: AiSettings, options: AiChatOptions): Promis
     if (!model) throw new Error('尚未选择 WorkBuddy 模型，请重新打开 WorkBuddy 面板选一个')
     const text = await wb.chat(cred, model, options.messages, options.temperature ?? 0.7)
     recordUsage(
-      options.messages.reduce((a, m) => a + m.content.length, 0),
+      options.messages.reduce((a, m) => a + contentToText(m.content).length, 0),
       text.length,
     )
     return text
@@ -228,7 +300,7 @@ export async function aiChat(config: AiSettings, options: AiChatOptions): Promis
      * 上游给了 usage 就用它的真实值换算回字符数；没给就退回字符数全算未命中。
      * 这样金额才不会被高估十倍（缓存命中价约为未命中的 1/10）。
      */
-    const inputChars = options.messages.reduce((a, m) => a + m.content.length, 0)
+    const inputChars = options.messages.reduce((a, m) => a + contentToText(m.content).length, 0)
     const usage = data.usage
     const hitTokens = usage?.prompt_cache_hit_tokens || 0
     const totalPrompt = usage?.prompt_tokens || 0

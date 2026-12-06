@@ -142,6 +142,6 @@ export async function generatePortrait(
     { role: 'user' as const, content: renderSummary(summary, range) },
   ]
 
-  const text = await aiChat(config, { messages, temperature: 0.8, timeoutMs: 90000 })
+  const text = await aiChat(config, { channel: 'portrait', purpose: '生成听歌画像', messages, temperature: 0.8, timeoutMs: 90000 })
   return { text: text.trim(), summary }
 }

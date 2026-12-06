@@ -62,6 +62,13 @@ export interface MiniPlayerState {
   lyricTrackId?: string
   /** v1.4.16-pre5：正在匹配歌词（与播放页 loading 态对应，显示「匹配歌词中…」） */
   lyricLoading?: boolean
+  /**
+   * v1.4.17：桌面歌词窗背景不透明度 0–100（无级）。
+   *
+   * 0 = 全透明，只剩文字与图标浮在桌面上；100 = 完全实心。
+   * 默认 52 与 v1.4.16 控制坞原本的 .52 半透明一致，升级用户观感零变化。
+   */
+  lyricBgOpacity?: number
 }
 
 export type MiniCommand =
@@ -75,7 +82,7 @@ export type MiniCommand =
   | { type: 'show-lyric-window' }
   | { type: 'close-lyric-window' }
   | { type: 'show-player' }
-  | { type: 'update-lyric-appearance'; lyricTextColor?: string; lyricControlColor?: string; lyricFontSize?: number; lyricFontWeight?: number; lyricFontFamily?: string; autoLyricTextColor?: string; autoLyricControlColor?: string; autoTextColor?: boolean; autoControlColor?: boolean }
+  | { type: 'update-lyric-appearance'; lyricTextColor?: string; lyricControlColor?: string; lyricFontSize?: number; lyricFontWeight?: number; lyricFontFamily?: string; autoLyricTextColor?: string; autoLyricControlColor?: string; autoTextColor?: boolean; autoControlColor?: boolean; lyricBgOpacity?: number }
   | { type: 'pick-color'; target: 'text' | 'ctrl'; current?: string }
 
 const defaultState: MiniPlayerState = {
@@ -96,6 +103,8 @@ const defaultState: MiniPlayerState = {
   lyricFontSize: 30,
   lyricFontWeight: 820,
   lyricFontFamily: 'system-ui',
+  // v1.4.17 背景不透明度默认 52（与旧版控制坞观感一致）
+  lyricBgOpacity: 52,
   repeatMode: 'none',
   fontList: [],
   autoTextColor: false,
@@ -307,7 +316,10 @@ function getLyricHtml() {
     color-scheme: dark;
     --lyric-color: #ffffff;
     --ctrl-color: #ff375f;
-    --dock-bg: rgba(16, 16, 18, .52);
+    /* v1.4.17：背景不透明度由 --bg-opacity（0–100）无级驱动，0 即全透明 */
+    --bg-opacity: 52;
+    --dock-rgb: 16, 16, 18;
+    --dock-bg: rgba(var(--dock-rgb), calc(var(--bg-opacity) / 100));
     --dock-border: rgba(255, 255, 255, .10);
     --track-bg: rgba(255, 255, 255, .18);
     --chip-bg: rgba(255, 255, 255, .10);
@@ -315,7 +327,8 @@ function getLyricHtml() {
   }
   body.light {
     color-scheme: light;
-    --dock-bg: rgba(252, 252, 254, .66);
+    --dock-rgb: 252, 252, 254;
+    --dock-bg: rgba(var(--dock-rgb), calc(var(--bg-opacity) / 100));
     --dock-border: rgba(0, 0, 0, .08);
     --track-bg: rgba(0, 0, 0, .14);
     --chip-bg: rgba(0, 0, 0, .07);
@@ -447,6 +460,7 @@ function getLyricHtml() {
       <div class="row"><label>字号 <span class="val" id="apFontSizeVal">30</span></label><input type="range" id="apFontSize" min="18" max="60" step="1" value="30" /></div>
       <div class="row"><label>粗细 <span class="val" id="apFontWeightVal">820</span></label><input type="range" id="apFontWeight" min="400" max="900" step="20" value="820" /></div>
       <div class="row"><label>字体</label><select id="apFontFamily"><option value="system-ui">默认（跟随系统）</option></select></div>
+      <div class="row"><label>背景透明度 <span class="val" id="apBgOpacityVal">52%</span></label><input type="range" id="apBgOpacity" min="0" max="100" step="1" value="52" /></div>
     </div>
     <div class="lyric">
       <div class="line-wrap"><div id="line" class="line idle">未在播放</div></div>
@@ -478,7 +492,7 @@ function getLyricHtml() {
       const w = document.querySelector('.wrap')
       if (w) w.classList.toggle('shown', Boolean(v && v.show))
     })
-    let state = { hasTrack:false, title:'', artist:'', coverUrl:'', isPlaying:false, volume:80, isMuted:false, progress:0, duration:0, lyricLines:[], synced:false, theme:'dark', lyricTextColor:'#ffffff', lyricControlColor:'#ff375f', lyricFontSize:30, lyricFontWeight:820, lyricFontFamily:'system-ui', repeatMode:'none', autoTextColor:false, autoControlColor:false, autoLyricTextColor:'', autoLyricControlColor:'', noLyric:false }
+    let state = { hasTrack:false, title:'', artist:'', coverUrl:'', isPlaying:false, volume:80, isMuted:false, progress:0, duration:0, lyricLines:[], synced:false, theme:'dark', lyricTextColor:'#ffffff', lyricControlColor:'#ff375f', lyricFontSize:30, lyricFontWeight:820, lyricFontFamily:'system-ui', lyricBgOpacity:52, repeatMode:'none', autoTextColor:false, autoControlColor:false, autoLyricTextColor:'', autoLyricControlColor:'', noLyric:false }
     const $ = (id) => document.getElementById(id)
     const volInput = $('volume')
     let lyricTimer = null
@@ -834,6 +848,8 @@ function getLyricHtml() {
         root.style.setProperty('--lyric-font-size', (state.lyricFontSize || 30) + 'px')
         root.style.setProperty('--lyric-font-weight', String(state.lyricFontWeight || 820))
         if (state.lyricFontFamily) root.style.setProperty('--lyric-font-family', state.lyricFontFamily)
+        // v1.4.17 背景不透明度：0 是合法值，必须用 isFinite 判断而不是 truthy
+        root.style.setProperty('--bg-opacity', String(Number.isFinite(state.lyricBgOpacity) ? state.lyricBgOpacity : 52))
       }
       // 面板控件值跟随状态（用户未在拖动时才回写，避免输入中被重置）
       syncPanelInputs()
@@ -879,6 +895,7 @@ function getLyricHtml() {
           && state.lyricTextColor === apPending.lyricTextColor
           && state.lyricControlColor === apPending.lyricControlColor
           && state.lyricFontFamily === apPending.lyricFontFamily
+          && Number(state.lyricBgOpacity) === Number(apPending.lyricBgOpacity)
         if (same || Date.now() - apPending.at > 2000) apPending = null
         else Object.assign(state, apPending)
       }
@@ -905,6 +922,7 @@ function getLyricHtml() {
     const apTextColor = $('apTextColor'), apCtrlColor = $('apCtrlColor')
     const apFontSize = $('apFontSize'), apFontWeight = $('apFontWeight')
     const apFontFamily = $('apFontFamily')
+    const apBgOpacity = $('apBgOpacity')
     const apAutoText = $('apAutoText'), apAutoCtrl = $('apAutoCtrl')
     const apTextRight = $('apTextRight'), apCtrlRight = $('apCtrlRight')
     let fontsFilled = false  // v1.3.9-beta7 提前声明：beta6 把它放在 forEach 之后，歌词窗脚本一旦在 forEach 处加载异常，fontsFilled 永不初始化，render→tryFillFonts 触发 TDZ 崩溃，拖垮整个 render（歌词卡在未在播放、颜色/字体全失效）
@@ -928,6 +946,9 @@ function getLyricHtml() {
       $('apFontWeightVal').textContent = String(state.lyricFontWeight || 820)
       const fam = state.lyricFontFamily || 'system-ui'
       if (apFontFamily.value !== fam) apFontFamily.value = fam
+      const bg = Number.isFinite(state.lyricBgOpacity) ? state.lyricBgOpacity : 52
+      if (Number(apBgOpacity.value) !== bg) apBgOpacity.value = bg
+      $('apBgOpacityVal').textContent = bg + '%'
     }
 
     // 即时预览：直接改 CSS var（不等主进程回流），同时节流发送持久化命令
@@ -939,6 +960,8 @@ function getLyricHtml() {
         lyricControlColor: apAutoCtrl.checked ? (state.lyricControlColor || '#ff375f') : apCtrlColor.value,
         lyricFontSize: Number(apFontSize.value), lyricFontWeight: Number(apFontWeight.value),
         lyricFontFamily: apFontFamily.value,
+        // v1.4.17：背景不透明度随外观快照一起回流持久化
+        lyricBgOpacity: Number(apBgOpacity.value),
       }
     }
     let apTimer = null
@@ -963,8 +986,11 @@ function getLyricHtml() {
       root.style.setProperty('--lyric-font-size', apFontSize.value + 'px')
       root.style.setProperty('--lyric-font-weight', apFontWeight.value)
       if (apFontFamily.value) root.style.setProperty('--lyric-font-family', apFontFamily.value)
+      // v1.4.17 背景透明度即时预览：拖到 0 就立刻全透明，不必等回流
+      root.style.setProperty('--bg-opacity', apBgOpacity.value)
       $('apFontSizeVal').textContent = apFontSize.value
       $('apFontWeightVal').textContent = apFontWeight.value
+      $('apBgOpacityVal').textContent = apBgOpacity.value + '%'
       pushAppearance()
     }
     // v1.3.9-beta9 真因(ASI 陷阱)：上一行 "})" 无分号 + 行首 "[" 会被解析为成员访问
@@ -1000,7 +1026,7 @@ function getLyricHtml() {
       apCtrlRight.classList.toggle('dim', state.autoControlColor)
       sendCommand({ type: 'update-lyric-appearance', autoControlColor: state.autoControlColor })
     })
-    const rangeInputs = [apFontSize, apFontWeight]
+    const rangeInputs = [apFontSize, apFontWeight, apBgOpacity]
     rangeInputs.forEach((el) => {
       el.addEventListener('pointerdown', () => { apEditing = true })
       el.addEventListener('input', applyAppearance)
@@ -1200,6 +1226,8 @@ export function registerMiniWindowHandlers(opts: { getMainWindow: () => BrowserW
       lyricFontSize: Number.isFinite(state.lyricFontSize) ? state.lyricFontSize : miniState.lyricFontSize,
       lyricFontWeight: Number.isFinite(state.lyricFontWeight) ? state.lyricFontWeight : miniState.lyricFontWeight,
       lyricFontFamily: typeof state.lyricFontFamily === 'string' && state.lyricFontFamily ? state.lyricFontFamily : miniState.lyricFontFamily,
+      // v1.4.17 背景不透明度：0 是合法值（全透明），不能用 truthy 判断
+      lyricBgOpacity: Number.isFinite(state.lyricBgOpacity) ? Number(state.lyricBgOpacity) : miniState.lyricBgOpacity,
     repeatMode: (state.repeatMode === 'none' || state.repeatMode === 'all' || state.repeatMode === 'one' || state.repeatMode === 'shuffle') ? state.repeatMode : miniState.repeatMode,
       autoTextColor: Boolean(state.autoTextColor),
       autoControlColor: Boolean(state.autoControlColor),

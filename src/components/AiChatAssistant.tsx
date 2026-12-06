@@ -50,9 +50,9 @@
  * - **没听懂就当新话题**：等待回答期间用户说了句不相干的话，不该被死死按在
  *   上一个问题里——解析不出就丢掉 pending，回到正常的意图分发。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Loader2, MessageCircle, Send, Sparkles, Trash2 } from 'lucide-react'
+import { ImageIcon, Loader2, MessageCircle, Send, Sparkles, Trash2 } from 'lucide-react'
 import { usePlayer, usePlayerProgress } from '@/contexts/PlayerContext'
 import { getAiConfig, isAiSupported } from '@/services/ai'
 import { getAssistantAction } from '@/services/assistantActions'
@@ -70,6 +70,8 @@ import {
   type ExecuteResult,
 } from '@/services/assistantExecutor'
 import { loadPlaylists } from '@/utils/storage'
+import { useAgentRunner } from '@/hooks/useAgentRunner'
+import { checkVisionCapability, MAX_IMAGE_COUNT, validateImages, type ImageAttachment } from '@/services/aiVision'
 import {
   planAssistantRequest,
   renderPlanHint,
@@ -311,8 +313,48 @@ function AiChatBody() {
   const progress = usePlayerProgress()
   const navigate = useNavigate()
   const { settings } = useAppSettings()
+  /*
+   * v1.4.17 Agent 运行器：上下文在这里组装（执行器不碰 React），
+   * Agent 循环与单轮分发共用同一套执行能力。
+   */
+  const agentContext = useMemo(
+    () => buildExecuteContext(
+      player as unknown as AssistantPlayer,
+      progress,
+      readPlaylists(),
+      player.currentTrack
+        ? { title: player.currentTrack.title, artist: player.currentTrack.artist, bvid: player.currentTrack.bvid }
+        : null,
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [player.currentTrack, player.repeatMode, player.volume, player.isMuted, player.isPlaying],
+  )
+  const { state: agentState, run: agentRun } = useAgentRunner(agentContext)
+  /**
+   * 当前模型能否接收图片。
+   *
+   * 判定依据是 AI 配置里的模型名（不是 AppSettings），
+   * 且必须在发送前就确定——不支持时直接禁用入口并说明理由。
+   */
+  const [vision, setVision] = useState(() => checkVisionCapability('', undefined))
+  useEffect(() => {
+    let cancelled = false
+    void getAiConfig().then((cfg) => {
+      if (!cancelled) setVision(checkVisionCapability(cfg.model, cfg.source))
+    }).catch(() => { /* 读不到就按不支持处理 */ })
+    return () => { cancelled = true }
+  }, [settings.aiAgentMode])
 
   const [input, setInput] = useState('')
+  /**
+   * v1.4.17：Agent 模式待发送的图片。
+   *
+   * 只有在「Agent 模式开启」且「当前模型支持视觉」时才允许添加——
+   * 不支持就禁用入口并把理由显示出来，避免图片被静默忽略。
+   */
+  const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([])
+  const [imageError, setImageError] = useState('')
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState(false)
   /**
@@ -604,6 +646,39 @@ function AiChatBody() {
   )
 
   /** 提交一句话：先「正在理解…」，再按意图分发 */
+  /** 选图：校验类型/大小/数量，任一不过就把理由说清楚，不静默丢弃 */
+  const pickImages = useCallback(async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    if (!vision.supported) {
+      setImageError(vision.reason)
+      return
+    }
+    const next: ImageAttachment[] = []
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/')) {
+        setImageError(`「${file.name}」不是图片文件`)
+        return
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('读取失败'))
+        reader.readAsDataURL(file)
+      }).catch(() => '')
+      if (!dataUrl) { setImageError(`「${file.name}」读取失败`); return }
+      next.push({ dataUrl, name: file.name, size: file.size })
+    }
+    const merged = [...pendingImages, ...next]
+    if (merged.length > MAX_IMAGE_COUNT) {
+      setImageError(`一次最多发送 ${MAX_IMAGE_COUNT} 张图片`)
+      return
+    }
+    const errs = validateImages(merged)
+    if (errs.length) { setImageError(errs[0]); return }
+    setImageError('')
+    setPendingImages(merged)
+  }, [pendingImages, vision])
+
   const submit = useCallback(
     async (raw: string) => {
       const text = raw.trim()
@@ -655,6 +730,31 @@ function AiChatBody() {
             ? '到「设置 → AI 助手」填入地址、模型与密钥后就能用了。'
             : 'AI 需要桌面端主进程支持，当前环境未加载桌面桥。',
           needConfig: true,
+        })
+        return
+      }
+
+      /*
+       * v1.4.17：Agent 模式。
+       *
+       * 开启时不再走「解析意图 → 分发」这条单轮路径，而是交给 Agent 循环：
+       * 模型自己决定调哪个工具、连续多轮，直到它说 done。
+       * 关闭时行为与 v1.4.16 完全一致（下面的意图分发原样保留）。
+       */
+      if (settings.aiAgentMode) {
+        updateTurn(replyTurnId, { status: 'working', text: '正在自己想办法…' })
+        const res = await agentRun(text, pendingImages)
+        if (seq !== seqRef.current) return
+        setPending(false)
+        setPendingImages([])
+        setImageError('')
+        const stepText = res.steps.length
+          ? res.steps.map((st) => (st.ok ? '✓ ' : '✗ ') + st.tool).join('　')
+          : ''
+        updateTurn(replyTurnId, {
+          status: 'done',
+          text: res.reply || '这次没做成什么。',
+          notice: stepText || undefined,
         })
         return
       }
@@ -852,7 +952,34 @@ function AiChatBody() {
           aria-label="用一句话告诉助手你想听什么"
           maxLength={200}
         />
-        <button type="submit" className="ai-chat__send" disabled={!input.trim()} aria-label="发送这句话">
+        {/* v1.4.17 图片输入：只在 Agent 模式开启且模型支持视觉时出现 */}
+        {settings.aiAgentMode && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => { void pickImages(e.target.files) }}
+            />
+            <button
+              type="button"
+              className="ai-chat__ghost"
+              disabled={!vision.supported}
+              title={vision.supported ? '添加图片' : vision.reason}
+              aria-label={vision.supported ? '添加图片' : '不能添加图片：' + vision.reason}
+              onClick={() => {
+                if (!vision.supported) { setImageError(vision.reason); return }
+                fileInputRef.current?.click()
+              }}
+            >
+              <ImageIcon size={14} aria-hidden="true" />
+              图片
+            </button>
+          </>
+        )}
+        <button type="submit" className="ai-chat__send" disabled={!input.trim() && pendingImages.length === 0} aria-label="发送这句话">
           <Send size={16} aria-hidden="true" />
           发送
         </button>
@@ -867,6 +994,36 @@ function AiChatBody() {
           </button>
         )}
       </form>
+
+      {(pendingImages.length > 0 || imageError) && (
+        <div className="ai-chat__images">
+          {pendingImages.map((img, i) => (
+            <span key={i} className="ai-chat__image">
+              <img src={img.dataUrl} alt={img.name} />
+              <button
+                type="button"
+                aria-label={'移除 ' + img.name}
+                onClick={() => setPendingImages((prev) => prev.filter((_, idx) => idx !== i))}
+              >×</button>
+            </span>
+          ))}
+          {imageError && <span className="ai-chat__image-error">{imageError}</span>}
+        </div>
+      )}
+
+      {settings.aiAgentMode && agentState.steps.length > 0 && (
+        <div className="ai-chat__agent">
+          <span className="ai-chat__agent-title">Agent 步骤</span>
+          <ul>
+            {agentState.steps.map((st, i) => (
+              <li key={i} className={st.ok ? 'ok' : 'fail'}>
+                <span className="ai-chat__agent-tool">{st.tool}</span>
+                <span className="ai-chat__agent-msg">{st.message}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {turns.length === 0 && (
         <div className="ai-chat__quick">

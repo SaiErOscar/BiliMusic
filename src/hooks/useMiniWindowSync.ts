@@ -258,6 +258,8 @@ export function useMiniWindowSync() {
         if (Number.isFinite(cmd.lyricFontSize)) patch.lyricFontSize = cmd.lyricFontSize
         if (Number.isFinite(cmd.lyricFontWeight)) patch.lyricFontWeight = cmd.lyricFontWeight
         if (typeof cmd.lyricFontFamily === 'string') patch.lyricFontFamily = cmd.lyricFontFamily
+        // v1.4.17：背景不透明度 0 是合法值（全透明），必须用 Number.isFinite 判断
+        if (Number.isFinite(cmd.lyricBgOpacity)) patch.lyricBgOpacity = cmd.lyricBgOpacity
         // v1.3.10 自动颜色：开关（面板/设置页）+ 自动算出的实际色（主进程回流），均与手动色分离存储
         if (typeof cmd.autoTextColor === 'boolean') patch.autoTextColor = cmd.autoTextColor
         if (typeof cmd.autoControlColor === 'boolean') patch.autoControlColor = cmd.autoControlColor

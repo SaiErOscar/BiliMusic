@@ -487,6 +487,8 @@ export async function planAssistantRequest(
 
   try {
     const reply = await aiChat(settings, {
+    channel: 'chat',
+    purpose: '对话助手意图解析',
       messages: buildPlanMessages({ ...input, text }),
       // 意图分类要稳定，不需要发散：低温让同一句话尽量得到同一个判定
       temperature: 0.2,

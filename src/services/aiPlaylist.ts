@@ -140,7 +140,7 @@ export async function generateAiPlaylist(
     },
   ]
 
-  const reply = await aiChat(config, { messages, temperature: 0.4, timeoutMs: 90000 })
+  const reply = await aiChat(config, { channel: 'playlist', purpose: '生成智能歌单', messages, temperature: 0.4, timeoutMs: 90000 })
   const parsed = parsePlaylistJson(reply)
 
   const byIndex = new Map(pool.map((c) => [c.index, c.track]))

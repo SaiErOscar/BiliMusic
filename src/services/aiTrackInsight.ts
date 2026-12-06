@@ -176,7 +176,7 @@ export async function generateTrackInsight(options: GenerateTrackInsightOptions)
   const lyricSnippet = prepareLyricSnippet(options.lyricSnippet)
   const messages = buildTrackInsightMessages({ title, artist: track.artist || '' }, lyricSnippet)
 
-  const reply = await aiChat(settings, { messages, temperature: 0.6, timeoutMs })
+  const reply = await aiChat(settings, { channel: 'insight', purpose: '曲目解析', messages, temperature: 0.6, timeoutMs })
   const parsed = parseTrackInsight(reply)
   return { ...parsed, usedLyrics: lyricSnippet.length > 0 }
 }

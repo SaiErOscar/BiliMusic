@@ -375,6 +375,8 @@ export async function generateRecommendation(input: RecommendInput): Promise<AiR
   })
 
   const reply = await aiChat(settings, {
+    channel: 'recommend',
+    purpose: '生成推荐',
     messages: [
       { role: 'system', content: system },
       { role: 'user', content: userLines },

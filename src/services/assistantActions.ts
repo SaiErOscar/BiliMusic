@@ -408,6 +408,13 @@ const SETTING_SPECS: SettingSpec[] = [
     param: req('lyricFontFamily', 'string', '字体族名，如 system-ui'),
   },
   {
+    field: 'lyricBgOpacity',
+    label: '桌面歌词背景透明度',
+    aliases: ['歌词背景透明度', '歌词背景', '歌词透明度'],
+    // 0 是合法值（全透明），范围钳制在 assistantExecutor 的 NUMBER_RANGES 里
+    param: req('lyricBgOpacity', 'number', '背景不透明度 0–100，0 为全透明'),
+  },
+  {
     field: 'titleFontFamily',
     label: '标题栏字体',
     aliases: ['标题字体'],
@@ -551,6 +558,16 @@ const SETTING_SPECS: SettingSpec[] = [
     aliases: ['池外推荐', '额外推荐'],
     param: req('aiExternalRecommend', 'boolean', '是否在歌单/收藏之外额外推荐（消耗更高）'),
   },
+  /*
+   * v1.4.17：这两个开关只读。
+   *
+   * 它们各自对应一次「需二次确认」的用户决定——Agent 模式会大幅增加 token 消耗、
+   * AI 日志会记录含个人内容的对话。这种决定必须由用户亲手点确认，
+   * 不能被「帮我把 Agent 打开」一句话绕过去，所以做成只读：
+   * 助手/Agent 只能查询状态，不能改写。
+   */
+  { field: 'aiAgentMode', label: '（只读）AI Agent 模式开关，需用户在 AI 设置里手动开启并确认', aliases: ['Agent模式', 'AI代理模式'] },
+  { field: 'aiLogEnabled', label: '（只读）AI 对话日志开关，需用户在 AI 设置里手动开启并确认', aliases: ['AI日志', '对话日志'] },
 ]
 
 const SETTINGS_ACTIONS: AssistantAction[] = SETTING_SPECS.map(spec => {

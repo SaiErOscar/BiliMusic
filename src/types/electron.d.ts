@@ -269,6 +269,13 @@ export interface MiniPlayerState {
   autoLyricControlColor?: string
   /** v1.4.5 用户主动选「不显示歌词」：歌词窗显示「无歌词」，区别于自动匹配失败 */
   noLyric?: boolean
+  /**
+   * v1.4.17：桌面歌词窗背景（底部控制坞那层玻璃底）的不透明度，0–100。
+   *
+   * 0 = 完全透明（只剩文字与图标浮在桌面上），100 = 当前默认的实心程度。
+   * 无级调节，允许小数。
+   */
+  lyricBgOpacity?: number
 }
 
 export type MiniCommand =
@@ -282,7 +289,7 @@ export type MiniCommand =
   | { type: 'show-lyric-window' }
   | { type: 'close-lyric-window' }
   | { type: 'show-player' }
-  | { type: 'update-lyric-appearance'; lyricTextColor?: string; lyricControlColor?: string; lyricFontSize?: number; lyricFontWeight?: number; lyricFontFamily?: string; autoLyricTextColor?: string; autoLyricControlColor?: string; autoTextColor?: boolean; autoControlColor?: boolean }
+  | { type: 'update-lyric-appearance'; lyricTextColor?: string; lyricControlColor?: string; lyricFontSize?: number; lyricFontWeight?: number; lyricFontFamily?: string; autoLyricTextColor?: string; autoLyricControlColor?: string; autoTextColor?: boolean; autoControlColor?: boolean; lyricBgOpacity?: number }
 
 export interface WebdavConfigInput {
   url: string
