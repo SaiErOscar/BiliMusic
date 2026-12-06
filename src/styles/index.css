@@ -5166,6 +5166,78 @@ body {
 .bm-spin { animation: bm-rotate 0.9s linear infinite; }
 @keyframes bm-rotate { to { transform: rotate(360deg) } }
 
+/* v1.4.17-pre2 导出选择：快捷芯片 + 分组勾选清单 */
+.bm-quick { display: flex; gap: 8px; flex-wrap: wrap; }
+.bm-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s, border-color 0.16s;
+}
+.bm-chip:hover { background: color-mix(in srgb, var(--color-border) 40%, transparent); }
+.bm-chip:active { transform: scale(0.98); }
+.bm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-border) 16%, transparent);
+}
+.bm-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-muted-foreground);
+  margin-bottom: 4px;
+}
+.bm-group-hint { font-weight: 500; opacity: 0.8; margin-left: auto; text-align: right; }
+.bm-opt {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: "check label" "check desc";
+  column-gap: 9px;
+  align-items: start;
+  padding: 5px 2px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.bm-opt:hover { background: color-mix(in srgb, var(--color-border) 26%, transparent); }
+.bm-opt input { grid-area: check; margin-top: 3px; accent-color: var(--color-primary, #ff375f); cursor: pointer; }
+.bm-opt-label {
+  grid-area: label;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-foreground);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bm-opt-label em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #d2691e;
+  background: color-mix(in srgb, #ff9800 20%, transparent);
+}
+.bm-opt-desc {
+  grid-area: desc;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-muted-foreground);
+}
+
 /* 批量下载：当前文件无百分比事件时的 indeterminate 进度条 */
 .batch-indeterminate {
   height: 100%;

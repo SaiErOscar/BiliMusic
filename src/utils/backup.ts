@@ -188,9 +188,112 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
 }
 
 // ===== 负载收集 =====
-export async function collectBackup(): Promise<BackupPayload> {
+
+/**
+ * v1.4.17-pre2：导出时「带什么、不带什么」。
+ *
+ * 此前 collectBackup 无条件收集全部数据，用户想把备份发给别人、或者只是
+ * 换台机器搬歌单时，B 站 Cookie 与 AI 密钥也会一起被打包——一份本来就
+ * 不该离开本机的数据。现在每一项都可单独关闭。
+ *
+ * 默认全开：不传 options 时行为与 v1.4.16 完全一致（既有调用方零改动）。
+ */
+export interface BackupSelection {
+  /** B 站登录凭证（Cookie）。关掉后备份不含账号，导入侧也不会出现切换账号选项 */
+  account: boolean
+  /** 歌单与歌单墓碑 */
+  playlists: boolean
+  /** 我喜欢 */
+  favorites: boolean
+  /** 最近播放 */
+  recent: boolean
+  /** 下载记录 */
+  downloads: boolean
+  /** 歌词偏移 */
+  lyricOffsets: boolean
+  /** 应用设置与主题 */
+  settings: boolean
+  /** AI 配置（含 API 密钥） */
+  aiConfig: boolean
+  /** AI 画像正文 / 播放统计 / 学习信号 */
+  aiProfile: boolean
+  /** WorkBuddy 登录凭证 */
+  workbuddyCredential: boolean
+  /** 本地音乐索引与已导入目录 */
+  localMusic: boolean
+}
+
+/** 默认全选：保持 v1.4.16 的既有导出行为 */
+export const DEFAULT_BACKUP_SELECTION: BackupSelection = {
+  account: true,
+  playlists: true,
+  favorites: true,
+  recent: true,
+  downloads: true,
+  lyricOffsets: true,
+  settings: true,
+  aiConfig: true,
+  aiProfile: true,
+  workbuddyCredential: true,
+  localMusic: true,
+}
+
+/**
+ * 只带「可安全分享」的部分：歌单、我喜欢、最近播放、下载记录、歌词偏移、设置。
+ *
+ * 不含账号、AI 密钥、WorkBuddy 凭证、画像与本地路径——这份备份可以发给别人，
+ * 或者放进一个自己不信任的位置。
+ */
+export const SHAREABLE_BACKUP_SELECTION: BackupSelection = {
+  account: false,
+  playlists: true,
+  favorites: true,
+  recent: true,
+  downloads: true,
+  lyricOffsets: true,
+  settings: true,
+  aiConfig: false,
+  aiProfile: false,
+  workbuddyCredential: false,
+  localMusic: false,
+}
+
+/** 规范化选择：缺省项按「开」处理，避免老调用方传入不完整对象时静默丢数据 */
+export function normalizeBackupSelection(partial?: Partial<BackupSelection>): BackupSelection {
+  if (!partial) return { ...DEFAULT_BACKUP_SELECTION }
+  return { ...DEFAULT_BACKUP_SELECTION, ...partial }
+}
+
+/** 备份里是否含任何敏感项（用于导出前的隐私提示措辞与导入侧的「不含账号」判断） */
+export function selectionHasSecrets(sel: BackupSelection): boolean {
+  return sel.account || sel.aiConfig || sel.workbuddyCredential || sel.aiProfile
+}
+
+/**
+ * v1.4.17-pre2：这个负载里带了哪些项（按数据是否存在判断）。
+ *
+ * 用途有二：导入侧据此说明「这份备份含/不含账号」——不看 selection 而看实际负载，
+ * 因为导出侧的选择最终就体现在负载字段有没有值上，而旧备份没有 selection 记录。
+ */
+export function describeBackupContents(payload: BackupPayload): string[] {
+  const items: string[] = []
+  if (payload.account) items.push('B 站账号')
+  if (payload.playlists?.length) items.push(`歌单 ${payload.playlists.length} 个`)
+  if (payload.favorites?.length) items.push(`我喜欢 ${payload.favorites.length} 首`)
+  if (payload.recent?.length) items.push(`最近播放 ${payload.recent.length} 首`)
+  if (payload.downloads?.length) items.push(`下载记录 ${payload.downloads.length} 条`)
+  if (payload.localTracks?.length || payload.localDirs?.length) items.push('本地曲库索引')
+  if (payload.lyricOffsets && Object.keys(payload.lyricOffsets).length) items.push('歌词偏移')
+  if (payload.aiConfig) items.push('AI 配置')
+  if (payload.userProfileText || payload.playStats || payload.aiLearned) items.push('AI 画像与统计')
+  if (payload.workbuddyCredential) items.push('WorkBuddy 凭证')
+  return items
+}
+
+export async function collectBackup(options?: Partial<BackupSelection>): Promise<BackupPayload> {
+  const sel = normalizeBackupSelection(options)
   let account: BackupAccount | null = null
-  try {
+  if (sel.account) try {
     const cookies = await platform.auth?.getCookies?.()
     let cachedUser: { username?: string; avatar?: string } = {}
     try {
@@ -209,32 +312,42 @@ export async function collectBackup(): Promise<BackupPayload> {
     }
   } catch { /* 无主进程 Cookie 能力时，账号项留空 */ }
 
+  /*
+   * v1.4.17-pre2：逐项按选择收集。
+   *
+   * 被关掉的项一律写成「空值」而不是留 undefined——applyBackup 对空数组是
+   * 「并集合并」（本地数据不受影响），对 null/undefined 是「跳过」，
+   * 两种写法都安全；统一成空值让负载形状保持稳定，便于调试与将来的迁移。
+   */
   return {
     app: 'biliMusic',
     type: 'backup',
     formatVersion: FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
-    account,
-    playlists: loadPlaylists(),
-    playlistTombstones: loadPlaylistTombstones(),
-    favorites: loadFavoriteTracks(),
-    favoriteTombstones: loadFavoriteTombstones(),
-    recent: loadRecentTracks(),
-    downloads: loadDownloadRecords(),
-    lyricOffsets: loadLyricOffsetMap(),
-    settings: loadAppSettings(),
-    theme: (readStoredItemSync(THEME_MODE_KEY) as ThemeMode) || 'system',
+    account: sel.account ? account : null,
+    playlists: sel.playlists ? loadPlaylists() : [],
+    playlistTombstones: sel.playlists ? loadPlaylistTombstones() : [],
+    favorites: sel.favorites ? loadFavoriteTracks() : [],
+    favoriteTombstones: sel.favorites ? loadFavoriteTombstones() : [],
+    recent: sel.recent ? loadRecentTracks() : [],
+    downloads: sel.downloads ? loadDownloadRecords() : [],
+    lyricOffsets: sel.lyricOffsets ? loadLyricOffsetMap() : {},
+    // 设置与主题同属一项：只带主题却不带设置没有意义，反之亦然
+    settings: sel.settings ? loadAppSettings() : ({ ...DEFAULT_APP_SETTINGS } as AppSettings),
+    theme: sel.settings
+      ? ((readStoredItemSync(THEME_MODE_KEY) as ThemeMode) || 'system')
+      : 'system',
     // AI 配置随备份一并导出（用户明确要求）。取不到就置 null，不让备份因它失败。
-    aiConfig: await loadAiConfigForBackup(),
+    aiConfig: sel.aiConfig ? await loadAiConfigForBackup() : null,
     // v1.4.13-pre4 导出完整性：画像文件、播放统计、学习信号
-    userProfileText: await loadProfileTextForBackup(),
-    playStats: loadPlayStats() as unknown as Record<string, unknown>,
-    aiLearned: await loadLearnedForBackup(),
+    userProfileText: sel.aiProfile ? await loadProfileTextForBackup() : '',
+    playStats: sel.aiProfile ? (loadPlayStats() as unknown as Record<string, unknown>) : undefined,
+    aiLearned: sel.aiProfile ? await loadLearnedForBackup() : null,
     // v1.4.14-pre10：WorkBuddy 凭证随备份一并导出（用户第 2 项）
-    workbuddyCredential: await loadWorkBuddyCredentialForBackup(),
+    workbuddyCredential: sel.workbuddyCredential ? await loadWorkBuddyCredentialForBackup() : null,
     // v1.4.16-pre3：本地音乐索引与目录，见 BackupPayload 里的说明
-    localTracks: loadLocalTracks(),
-    localDirs: loadLocalDirs(),
+    localTracks: sel.localMusic ? loadLocalTracks() : [],
+    localDirs: sel.localMusic ? loadLocalDirs() : [],
   }
 }
 

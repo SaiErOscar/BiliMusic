@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { X, Download, Upload, Cloud, CloudDownload, ShieldCheck, Loader2, AlertTriangle } from 'lucide-react'
+import { X, Download, Upload, Cloud, CloudDownload, ShieldCheck, Loader2, AlertTriangle, FileAudio, Settings2, Link2, Check } from 'lucide-react'
 import {
   collectBackup,
   buildBackupFile,
@@ -7,10 +7,18 @@ import {
   decryptBackup,
   applyBackup,
   restoreBackupAccount,
+  describeBackupContents,
+  normalizeBackupSelection,
+  selectionHasSecrets,
+  DEFAULT_BACKUP_SELECTION,
+  SHAREABLE_BACKUP_SELECTION,
   type BackupPayload,
   type BackupMeta,
   type ApplyResult,
+  type BackupSelection,
 } from '@/utils/backup'
+import { parseM3u, buildImportedPlaylist } from '@/services/m3u'
+import { createPlaylist, updatePlaylist, loadPlaylists } from '@/utils/storage'
 import { useAuth } from '@/contexts/AuthContext'
 import { platform } from '@/platform'
 
@@ -23,8 +31,10 @@ interface BackupModalProps {
 
 type Phase =
   | { name: 'menu' }
-  | { name: 'export'; step: 'privacy' | 'password' | 'busy' }
+  | { name: 'export'; step: 'select' | 'privacy' | 'password' | 'busy' }
   | { name: 'import'; step: 'pick' | 'password' | 'account' | 'busy' }
+  | { name: 'webdav' }
+  | { name: 'm3u'; step: 'picked' | 'busy' }
   | { name: 'result' }
 
 interface AccountChoice {
@@ -34,6 +44,37 @@ interface AccountChoice {
   backupName: string
   backupUid: string
 }
+
+/** 导出选择项：键即 BackupSelection 的字段，分组只为排版 */
+const SELECTION_GROUPS: { title: string; hint?: string; items: { key: keyof BackupSelection; label: string; desc: string; secret?: boolean }[] }[] = [
+  {
+    title: '库内容',
+    items: [
+      { key: 'playlists', label: '歌单', desc: '歌单列表与其中的曲目' },
+      { key: 'favorites', label: '我喜欢', desc: '收藏的曲目' },
+      { key: 'recent', label: '最近播放', desc: '最近听过的曲目' },
+      { key: 'downloads', label: '下载记录', desc: '下载过的曲目与状态' },
+      { key: 'localMusic', label: '本地曲库索引', desc: '已导入的目录与曲目条目（不含音频文件本身）' },
+    ],
+  },
+  {
+    title: '偏好',
+    items: [
+      { key: 'settings', label: '设置与主题', desc: '播放、外观、歌词等全部设置项' },
+      { key: 'lyricOffsets', label: '歌词偏移', desc: '每首歌手动调整过的歌词时间轴' },
+    ],
+  },
+  {
+    title: '账号与 AI',
+    hint: '这几项含凭据，关闭后备份可以放心分享给别人',
+    items: [
+      { key: 'account', label: 'B 站登录凭证', desc: 'Cookie，换机后可免登录', secret: true },
+      { key: 'aiConfig', label: 'AI 配置', desc: '服务商地址、模型与 API 密钥', secret: true },
+      { key: 'workbuddyCredential', label: 'WorkBuddy 凭证', desc: 'WorkBuddy 账号的登录令牌', secret: true },
+      { key: 'aiProfile', label: 'AI 画像与统计', desc: '用户画像正文、播放统计、学习信号', secret: true },
+    ],
+  },
+]
 
 function DeleteSourceOption({ pending, checked, onChange }: {
   pending: { kind: 'file'; path: string } | { kind: 'webdav' } | null
@@ -65,14 +106,82 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
   const [exportTarget, setExportTarget] = useState<'file' | 'webdav'>('file')
   const [deleteSource, setDeleteSource] = useState(true)
   const [pendingSource, setPendingSource] = useState<{ kind: 'file'; path: string } | { kind: 'webdav' } | null>(null)
+  /** v1.4.17-pre2：导出时带什么、不带什么 */
+  const [selection, setSelection] = useState<BackupSelection>({ ...DEFAULT_BACKUP_SELECTION })
+  /** v1.4.17-pre2：本会话内是否已确认过 WebDAV 可用（用于就地绑定后立即放行按钮） */
+  const [davReady, setDavReady] = useState(webdavConfigured)
+  /** v1.4.17-pre2：导入时识别出的内容清单（旧备份没有选择记录，只能看负载） */
+  const [importContents, setImportContents] = useState<string[]>([])
+  /** v1.4.17-pre4：备份处的 WebDAV 就地绑定 */
+  const [davUrl, setDavUrl] = useState('')
+  const [davUser, setDavUser] = useState('')
+  const [davPass, setDavPass] = useState('')
+  const [davHasSaved, setDavHasSaved] = useState(false)
+  const [davBusy, setDavBusy] = useState(false)
+  const [davMessage, setDavMessage] = useState('')
+  const [davMessageOk, setDavMessageOk] = useState(false)
 
-  const hasFileApi = Boolean(platform.backup?.saveBackupFile && platform.backup?.openBackupFile)
+  // 打开绑定面板时把已保存的地址与账号带出来（密码不回传，故只提示「已保存」）
+  useEffect(() => {
+    if (phase.name !== 'webdav') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const cfg = await platform.webdavConfig?.getWebdavConfig?.()
+        if (cancelled || !cfg) return
+        setDavUrl(cfg.url || '')
+        setDavUser(cfg.username || '')
+        setDavHasSaved(Boolean(cfg.configured))
+      } catch { /* 读不到就当未配置 */ }
+    })()
+    return () => { cancelled = true }
+  }, [phase.name])
 
   /**
-   * v1.4.14-pre10（用户第 2 项）：只有当前 AI 源是 WorkBuddy 时备份才带它的登录凭证
-   * （见 backup.ts 的 loadWorkBuddyCredentialForBackup）。隐私提示按同一口径措辞，
-   * 不能让走 OpenAI 兼容 Provider 的用户以为自己多导出了一份 WorkBuddy 令牌。
+   * 保存（可选顺带测试）。
+   *
+   * 先落盘再测试：WebDAV 的测试走主进程持有的配置，不先保存就测的是旧配置，
+   * 用户会看到「测试成功」却仍然同步不了。
    */
+  const saveDav = useCallback(async (andTest: boolean) => {
+    if (!davUrl.trim() || !davUser.trim()) { setDavMessage('请填写地址与账号'); setDavMessageOk(false); return }
+    setDavBusy(true); setDavMessage('')
+    try {
+      const r = await platform.webdavConfig?.configureWebdav?.({
+        url: davUrl.trim(), username: davUser.trim(), password: davPass,
+      })
+      if (!r?.ok) throw new Error('保存失败')
+      setDavHasSaved(true)
+      // 与设置页同口径：通知 useAutoSync 启用
+      window.dispatchEvent(new CustomEvent('bilimusic:webdav-configured'))
+      if (!andTest) {
+        setDavMessageOk(true); setDavMessage('配置已保存')
+        setDavReady(true)
+        return
+      }
+      const t = await platform.webdavConfig?.testWebdav?.()
+      if (t?.ok) {
+        setDavMessageOk(true); setDavMessage(t.message || '连接成功')
+        setDavReady(true)
+        // 绑定成功且用户本来就是想同步 WebDAV：直接带他回到导出选择，少点一次
+        if (exportTarget === 'webdav') {
+          setPhase({ name: 'export', step: 'select' })
+          setDavMessage('')
+        }
+      } else {
+        setDavMessageOk(false); setDavMessage(t?.message || '连接失败')
+      }
+    } catch (e) {
+      setDavMessageOk(false); setDavMessage(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDavBusy(false)
+    }
+  }, [davUrl, davUser, davPass, exportTarget])
+
+  const hasFileApi = Boolean(platform.backup?.saveBackupFile && platform.backup?.openBackupFile)
+  const canM3u = Boolean(platform.playlistFile?.playlistImportM3u)
+  const davConfiguredNow = davReady || webdavConfigured
+
   const [workbuddyIncluded, setWorkbuddyIncluded] = useState(false)
   useEffect(() => {
     let cancelled = false
@@ -95,7 +204,24 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
   }, [])
 
   // ===== 导出 =====
-  const startExport = (target: 'file' | 'webdav') => { setExportTarget(target); setPassword(''); setConfirmPw(''); setPhase({ name: 'export', step: 'privacy' }) }
+  const startExport = (target: 'file' | 'webdav') => {
+    setExportTarget(target)
+    setPassword('')
+    setConfirmPw('')
+    setSelection({ ...DEFAULT_BACKUP_SELECTION })
+    setError('')
+    /*
+     * v1.4.17-pre4：目标选 WebDAV 但还没绑定 → 先去绑定，绑完回到导出选择。
+     *
+     * 此前这条路径在菜单里直接消失（按钮按 webdavConfigured 隐藏），
+     * 用户看到的只是「没有同步选项」，不知道要先绑定，也不知道去哪绑。
+     */
+    if (target === 'webdav' && !davConfiguredNow) {
+      setPhase({ name: 'webdav' })
+      return
+    }
+    setPhase({ name: 'export', step: 'select' })
+  }
   const toPassword = () => setPhase({ name: 'export', step: 'password' })
 
   const doExport = useCallback(async (viaWebdav: boolean) => {
@@ -104,7 +230,7 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
       if (!password) throw new Error('请设置备份口令')
       if (password.length < 4) throw new Error('口令至少 4 位')
       if (password !== confirmPw) throw new Error('两次输入的口令不一致')
-      const payload = await collectBackup()
+      const payload = await collectBackup(selection)
       const fileText = await buildBackupFile(payload, password)
       if (viaWebdav) {
         const put = await platform.storage?.webdavPut?.(BACKUP_FILE, fileText)
@@ -123,11 +249,11 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
     } finally {
       setBusy(false)
     }
-  }, [password, confirmPw])
+  }, [password, confirmPw, selection])
 
-  // ===== 导入 =====
+  // ===== 导入（.bmback）=====
   const startImport = useCallback(async (viaWebdav: boolean) => {
-    setError(''); setPassword(''); setMeta(null); setPendingPayload(null); setPendingText(''); setAccount(null); setPendingSource(null); setDeleteSource(true)
+    setError(''); setPassword(''); setMeta(null); setPendingPayload(null); setPendingText(''); setAccount(null); setPendingSource(null); setDeleteSource(true); setImportContents([])
     try {
       let fileText: string
       if (viaWebdav) {
@@ -162,7 +288,7 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
     try {
       const payload = await decryptBackup(fileText, password)
       setPendingPayload(payload)
-      // 账号比对
+      setImportContents(describeBackupContents(payload))
       const cur = await platform.auth?.getCookies?.()
       const backupUid = payload.account?.dedeUserId || ''
       const currentUid = cur?.dedeUserId || ''
@@ -188,11 +314,9 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
     setBusy(true); setError('')
     const notes: string[] = []
     try {
-      // 数据合并先行（不受账号结果影响，避免凭证失效导致整次导入失败）
       const detail = applyBackup(payload)
       await checkLogin().catch(() => undefined)
 
-      // 账号处理：仅在备份含账号且用户选择切换时写回凭证，并用 nav 接口实际验证登录是否生效
       let switched = false
       if (switchAccount) {
         if (payload.account?.sessdata && payload.account?.dedeUserId) {
@@ -209,7 +333,6 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
         }
       }
 
-      // v1.4.3-pre7：导入成功后按勾选删除源备份（默认删除，降低隐私泄露风险）
       if (deleteSource && pendingSource) {
         if (pendingSource.kind === 'webdav') {
           const d = await platform.storage?.webdavDelete?.(BACKUP_FILE)
@@ -236,7 +359,50 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
     }
   }, [pendingPayload, checkLogin, deleteSource, pendingSource])
 
+  // ===== v1.4.17-pre3：导入歌单导出文件（M3U）=====
+  /*
+   * 与「备份导入」是两条完全独立的路径：M3U 只含歌单，没有账号、没有设置、
+   * 没有加密信封，因此不经过口令/账号比对任何一步。原有的 .bmback 备份格式
+   * 一处未改——这里只是**新增**一种可识别的文件。
+   */
+  const importM3u = useCallback(async () => {
+    const cap = platform.playlistFile
+    if (!cap?.playlistImportM3u) { setError('当前平台不支持读取歌单文件'); return }
+    setBusy(true); setError('')
+    try {
+      const res = await cap.playlistImportM3u()
+      if (res?.canceled) { setBusy(false); return }
+      if (!res?.ok || typeof res.content !== 'string') throw new Error(res?.message || '读取文件失败')
+      const parsed = parseM3u(res.content)
+      const fileName = res.path ? res.path.split(/[\\/]/).pop() : undefined
+      const built = buildImportedPlaylist(parsed, fileName)
+      if (built.tracks.length === 0) {
+        throw new Error(parsed.skipped > 0
+          ? `文件里没有可识别的播放地址（跳过 ${parsed.skipped} 行）`
+          : '文件里没有可识别的播放地址')
+      }
+      const created = createPlaylist({ name: built.name })
+      updatePlaylist({ ...created, tracks: built.tracks })
+      const notes: string[] = [`已导入 ${built.imported} 首到歌单「${built.name}」`]
+      const noBvid = built.tracks.filter((t) => !t.bvid).length
+      if (noBvid > 0) notes.push(`${noBvid} 首不是 B 站地址，暂不能播放`)
+      if (parsed.skipped > 0) notes.push(`跳过 ${parsed.skipped} 行无法识别的地址`)
+      notes.push(`当前共有 ${loadPlaylists().length} 个歌单`)
+      setResult({ ok: true, message: '歌单文件导入完成', notes })
+      setPhase({ name: 'result' })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
   const cancel = () => { setPhase({ name: 'menu' }); setError(''); setPassword('') }
+
+  const toggleItem = (key: keyof BackupSelection) => {
+    setSelection((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
+  const secretsIncluded = selectionHasSecrets(normalizeBackupSelection(selection))
 
   return (
     <div className="bm-backdrop" onClick={busy ? undefined : onClose}>
@@ -249,29 +415,79 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
         {phase.name === 'menu' && (
           <div className="bm-body">
             <p className="bm-hint">
-              一键备份 B 站账号、歌单、我喜欢、最近播放、下载记录、歌词偏移与设置。导出前会设置口令加密，忘记口令无法恢复。
+              导出前可选择带哪些数据、设置口令加密；导入支持本程序的备份文件，也支持歌单导出的 M3U 文件。
             </p>
             {hasFileApi && (
               <button type="button" className="bm-btn" onClick={() => startExport('file')} disabled={busy}>
                 <Download size={16} /> 导出为文件
               </button>
             )}
-            {webdavConfigured && (
-              <button type="button" className="bm-btn" onClick={() => startExport('webdav')} disabled={busy}>
-                <Cloud size={16} /> 同步至 WebDAV
-              </button>
-            )}
+            {/* v1.4.17-pre4：未绑定 WebDAV 时不再直接隐藏入口，而是给一条就地绑定的路 */}
+            <button type="button" className="bm-btn" onClick={() => startExport('webdav')} disabled={busy}>
+              <Cloud size={16} /> 同步至 WebDAV{davConfiguredNow ? '' : '（未绑定）'}
+            </button>
             {hasFileApi && (
               <button type="button" className="bm-btn" onClick={() => startImport(false)} disabled={busy}>
-                <Upload size={16} /> 从文件导入
+                <Upload size={16} /> 从文件导入备份
               </button>
             )}
-            {webdavConfigured && (
-              <button type="button" className="bm-btn" onClick={() => startImport(true)} disabled={busy}>
-                <CloudDownload size={16} /> 从 WebDAV 导入
+            <button type="button" className="bm-btn" onClick={() => startImport(true)} disabled={busy}>
+              <CloudDownload size={16} /> 从 WebDAV 导入{davConfiguredNow ? '' : '（未绑定）'}
+            </button>
+            {canM3u && (
+              <button type="button" className="bm-btn" onClick={() => { void importM3u() }} disabled={busy}>
+                <FileAudio size={16} /> 导入歌单文件（M3U）
+              </button>
+            )}
+            {!davConfiguredNow && (
+              <button type="button" className="bm-btn ghost" onClick={() => { setError(''); setPhase({ name: 'webdav' }) }} disabled={busy}>
+                <Link2 size={16} /> 绑定 WebDAV
               </button>
             )}
             {error && <p className="bm-error"><AlertTriangle size={14} /> {error}</p>}
+          </div>
+        )}
+
+        {/* v1.4.17-pre2：导出选择 */}
+        {phase.name === 'export' && phase.step === 'select' && (
+          <div className="bm-body">
+            <p className="bm-hint">选择这次要带上的内容。不想带的部分取消勾选即可，恢复时对应数据保持本机现状不变。</p>
+            <div className="bm-quick">
+              <button type="button" className="bm-chip" onClick={() => setSelection({ ...DEFAULT_BACKUP_SELECTION })}>全选</button>
+              <button type="button" className="bm-chip" onClick={() => setSelection({ ...SHAREABLE_BACKUP_SELECTION })}>仅可分享项</button>
+              <button
+                type="button"
+                className="bm-chip"
+                onClick={() => setSelection((p) => ({ ...p, account: false }))}
+              >不带账号</button>
+            </div>
+            {SELECTION_GROUPS.map((group) => (
+              <div key={group.title} className="bm-group">
+                <div className="bm-group-title">
+                  <Settings2 size={13} /> {group.title}
+                  {group.hint && <span className="bm-group-hint">{group.hint}</span>}
+                </div>
+                {group.items.map((item) => (
+                  <label key={item.key} className={'bm-opt' + (item.secret ? ' secret' : '')}>
+                    <input
+                      type="checkbox"
+                      checked={selection[item.key]}
+                      onChange={() => toggleItem(item.key)}
+                    />
+                    <span className="bm-opt-label">{item.label}{item.secret && <em>敏感</em>}</span>
+                    <span className="bm-opt-desc">{item.desc}</span>
+                  </label>
+                ))}
+              </div>
+            ))}
+            {!selection.account && (
+              <p className="bm-hint">已选择不带账号：导入这份备份时不会出现「切换账号」的选项。</p>
+            )}
+            {error && <p className="bm-error"><AlertTriangle size={14} /> {error}</p>}
+            <div className="bm-actions">
+              <button type="button" className="bm-btn ghost" onClick={cancel}>取消</button>
+              <button type="button" className="bm-btn primary" onClick={toPassword}>下一步</button>
+            </div>
           </div>
         )}
 
@@ -290,6 +506,9 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
 
         {phase.name === 'export' && phase.step === 'password' && (
           <div className="bm-body">
+            {!secretsIncluded && (
+              <p className="bm-hint"><Check size={13} /> 本次备份不含账号、AI 密钥与 WorkBuddy 凭证，可以放心分享。</p>
+            )}
             <label className="bm-field">设置口令
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 4 位，忘记不可恢复" autoFocus />
             </label>
@@ -334,6 +553,9 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
 
         {phase.name === 'import' && phase.step === 'account' && account && (
           <div className="bm-body">
+            {importContents.length > 0 && (
+              <p className="bm-hint">这份备份包含：{importContents.join('、')}</p>
+            )}
             {account.same ? (
               <>
                 <p className="bm-hint">账号一致或备份不含账号，将把数据合并到本机。</p>
@@ -378,6 +600,34 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
               </ul>
             )}
             <div className="bm-actions"><button type="button" className="bm-btn primary" onClick={onClose}>完成</button></div>
+          </div>
+        )}
+
+        {/* v1.4.17-pre4：备份处就地绑定 WebDAV —— 不必先去设置页绕一圈 */}
+        {phase.name === 'webdav' && (
+          <div className="bm-body">
+            <p className="bm-hint">
+              绑定后，备份可以直接同步到 WebDAV，换机时也能从云端恢复。密码留空表示沿用已保存的密码。
+            </p>
+            <label className="bm-field">WebDAV 地址
+              <input type="text" value={davUrl} onChange={(e) => setDavUrl(e.target.value)} placeholder="https://dav.jianguoyun.com/dav/" />
+            </label>
+            <label className="bm-field">账号
+              <input type="text" value={davUser} onChange={(e) => setDavUser(e.target.value)} placeholder="WebDAV 账号" />
+            </label>
+            <label className="bm-field">密码 / 应用密码
+              <input type="password" value={davPass} onChange={(e) => setDavPass(e.target.value)} placeholder={davHasSaved ? '已保存，留空则不修改' : 'WebDAV 密码'} />
+            </label>
+            {davMessage && <p className={davMessageOk ? 'bm-ok' : 'bm-error'}>
+              {davMessageOk ? <Check size={14} /> : <AlertTriangle size={14} />} {davMessage}
+            </p>}
+            <div className="bm-actions">
+              <button type="button" className="bm-btn ghost" onClick={() => { setPhase({ name: 'menu' }); setDavMessage('') }} disabled={busy}>返回</button>
+              <button type="button" className="bm-btn" onClick={() => { void saveDav(false) }} disabled={busy || davBusy}>保存</button>
+              <button type="button" className="bm-btn primary" onClick={() => { void saveDav(true) }} disabled={busy || davBusy}>
+                {davBusy ? <Loader2 size={16} className="bm-spin" /> : null} 保存并测试连接
+              </button>
+            </div>
           </div>
         )}
 
