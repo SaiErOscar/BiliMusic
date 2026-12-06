@@ -336,6 +336,22 @@ function getLyricHtml() {
   }
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  /*
+   * v1.4.17-pre4 修：背景原来只画在底部控制坞上，歌词区背后是全透明的，
+   * 于是浅色桌面上歌词几乎只能靠 text-shadow 辨认。
+   * 现在改为一层**覆盖整窗**的背景，由 --bg-opacity 统一驱动，
+   * 歌词与控制坞共享同一块底——这才是「桌面歌词窗的背景透明度」。
+   */
+  .bg {
+    position: absolute; inset: 0; z-index: 0;
+    border-radius: 16px;
+    background: rgba(var(--dock-rgb), calc(var(--bg-opacity) / 100));
+    backdrop-filter: blur(18px) saturate(1.3);
+    transition: background .22s ease;
+    pointer-events: none;
+    -webkit-app-region: drag;
+  }
+  .lyric, .dock { position: relative; z-index: 1; }
   .wrap { display: flex; flex-direction: column; height: 100%; padding: 4px 12px 8px; position: relative; -webkit-app-region: drag; opacity: 0; transform: translateY(10px); transition: opacity .2s ease, transform .2s ease; will-change: opacity, transform; }
   .wrap.shown { opacity: 1; transform: translateY(0); }
   .wrap button, .wrap input, #appearPanel { -webkit-app-region: no-drag; }
@@ -382,16 +398,7 @@ function getLyricHtml() {
   .sub { font-family: var(--lyric-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: calc(var(--lyric-font-size, 30px) * .62); font-weight: calc(var(--lyric-font-weight, 820) * .85); line-height: 1.3; text-align: center; color: var(--lyric-color); opacity: .72; text-shadow: 0 1px 2px rgba(0,0,0,.24), 0 0 8px rgba(0,0,0,.12); margin-top: 2px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 占位态（未在播放 / 无歌词 / 匹配中）：跟随字号变量，仅作视觉降级 */
   .line.idle { opacity: .45; font-size: calc(var(--lyric-font-size, 30px) * .72); font-weight: var(--lyric-font-weight, 820); }
-  /* 底部控制坞：玻璃质感圆角条，静止时半透明让歌词更干净，移入即完全显现 */
-  .dock {
-    flex: none; width: 100%; display: flex; flex-direction: column; gap: 3px;
-    padding: 5px 12px 6px; border-radius: 13px;
-    background: var(--dock-bg); border: 1px solid var(--dock-border);
-    backdrop-filter: blur(14px) saturate(1.35);
-    opacity: .62; transition: opacity .22s ease, background .22s ease;
-    -webkit-app-region: no-drag;
-  }
-  .wrap:hover .dock { opacity: 1; }
+  /*
   /* 进度条：平时 3px 细线，悬停加粗并露出拖拽圆点 */
   .progress { display: flex; align-items: center; gap: 8px; height: 15px; cursor: pointer; }
   .p-track { position: relative; flex: 1; height: 3px; border-radius: 2px; background: var(--track-bg); transition: height .16s ease; }
@@ -452,6 +459,7 @@ function getLyricHtml() {
 </head>
 <body>
   <div class="wrap">
+    <div class="bg" aria-hidden="true"></div>
     <button class="gear" id="appearBtn" title="外观设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     <button class="close" id="closeBtn" title="关闭桌面歌词"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     <div id="appearPanel">

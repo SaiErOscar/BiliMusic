@@ -92,6 +92,28 @@ describe('背景透明度：0–100 无级', () => {
     expect(html).toMatch(/--dock-bg: rgba\(var\(--dock-rgb\), calc\(var\(--bg-opacity\) \/ 100\)\)/)
   })
 
+  it('**关键**：整窗有一层背景，覆盖歌词区而不是只有底部控件', () => {
+    // 真实缺陷：背景只画在 .dock 上，歌词区背后全透明，
+    // 浅色桌面上歌词几乎只能靠 text-shadow 辨认
+    expect(html).toMatch(/\.bg \{[^}]*position: absolute; inset: 0/)
+    expect(html).toMatch(/\.bg \{[^}]*rgba\(var\(--dock-rgb\), calc\(var\(--bg-opacity\) \/ 100\)\)/)
+    // 背景层必须在 DOM 里
+    expect(html).toContain('<div class="bg" aria-hidden="true"></div>')
+    // 歌词与控制坞都在它之上
+    expect(html).toMatch(/\.lyric, \.dock \{ position: relative; z-index: 1; \}/)
+  })
+
+  it('控制坞不再叠加自己的底色（避免双层变暗）', () => {
+    const dockBlock = html.slice(html.indexOf('.dock {'), html.indexOf('.dock {') + 400)
+    expect(dockBlock).not.toContain('background: var(--dock-bg)')
+  })
+
+  it('整窗背景跟随透明度变化（0 时完全透明）', () => {
+    const { dom } = mount({ ...baseState, lyricBgOpacity: 0 })
+    expect(dom.window.document.documentElement.style.getPropertyValue('--bg-opacity')).toBe('0')
+    expect(dom.window.document.querySelector('.bg')).not.toBeNull()
+  })
+
   it('主进程按 isFinite 合并（0 不会被当成缺失）', () => {
     expect(src).toMatch(/lyricBgOpacity: Number\.isFinite\(state\.lyricBgOpacity\)/)
   })

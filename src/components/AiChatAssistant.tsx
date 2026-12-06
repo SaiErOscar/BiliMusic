@@ -313,23 +313,7 @@ function AiChatBody() {
   const progress = usePlayerProgress()
   const navigate = useNavigate()
   const { settings } = useAppSettings()
-  /*
-   * v1.4.17 Agent 运行器：上下文在这里组装（执行器不碰 React），
-   * Agent 循环与单轮分发共用同一套执行能力。
-   */
-  const agentContext = useMemo(
-    () => buildExecuteContext(
-      player as unknown as AssistantPlayer,
-      progress,
-      readPlaylists(),
-      player.currentTrack
-        ? { title: player.currentTrack.title, artist: player.currentTrack.artist, bvid: player.currentTrack.bvid }
-        : null,
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [player.currentTrack, player.repeatMode, player.volume, player.isMuted, player.isPlaying],
-  )
-  const { state: agentState, run: agentRun } = useAgentRunner(agentContext)
+
   /**
    * 当前模型能否接收图片。
    *
@@ -403,6 +387,28 @@ function AiChatBody() {
    * 上下文在这里组装：player 补上 setProgress（来自 usePlayerProgress），
    * 其余成员原样透传——特别是 setPlaybackRate，绝不覆盖成 playbackRate。
    */
+  /*
+   * v1.4.17 Agent 运行器。
+   *
+   * **必须放在 readPlaylists 声明之后**：此前它被写在组件开头，
+   * 回调里引用 readPlaylists 会在首帧触发 TDZ
+   * （ReferenceError: Cannot access 'L' before initialization），
+   * 导致一打开「和助手说句话」就崩，与是否开启 Agent 模式无关。
+   */
+  const agentContext = useMemo(
+    () => buildExecuteContext(
+      player,
+      progress,
+      readPlaylists(),
+      player.currentTrack
+        ? { title: player.currentTrack.title, artist: player.currentTrack.artist, bvid: player.currentTrack.bvid }
+        : null,
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [player, progress, readPlaylists],
+  )
+  const { state: agentState, run: agentRun } = useAgentRunner(agentContext)
+
   const runAction = useCallback(
     async (actionId: string, params: Record<string, unknown>, seq: number, turnId: number, confirmed = false) => {
       const playlists = readPlaylists()
