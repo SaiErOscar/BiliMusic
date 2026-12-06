@@ -307,31 +307,52 @@ function getLyricHtml() {
     color-scheme: dark;
     --lyric-color: #ffffff;
     --ctrl-color: #ff375f;
+    --dock-bg: rgba(16, 16, 18, .52);
+    --dock-border: rgba(255, 255, 255, .10);
+    --track-bg: rgba(255, 255, 255, .18);
+    --chip-bg: rgba(255, 255, 255, .10);
+    --chip-bg-hover: rgba(255, 255, 255, .22);
   }
-  body.light { color-scheme: light; }
+  body.light {
+    color-scheme: light;
+    --dock-bg: rgba(252, 252, 254, .66);
+    --dock-border: rgba(0, 0, 0, .08);
+    --track-bg: rgba(0, 0, 0, .14);
+    --chip-bg: rgba(0, 0, 0, .07);
+    --chip-bg-hover: rgba(0, 0, 0, .15);
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif; }
-  .wrap { display: flex; flex-direction: column; height: 100%; padding: 4px 14px; position: relative; -webkit-app-region: drag; opacity: 0; transform: translateY(10px); transition: opacity .2s ease, transform .2s ease; will-change: opacity, transform; }
+  .wrap { display: flex; flex-direction: column; height: 100%; padding: 4px 12px 8px; position: relative; -webkit-app-region: drag; opacity: 0; transform: translateY(10px); transition: opacity .2s ease, transform .2s ease; will-change: opacity, transform; }
   .wrap.shown { opacity: 1; transform: translateY(0); }
   .wrap button, .wrap input, #appearPanel { -webkit-app-region: no-drag; }
+  /* 顶部两个独立圆钮：沿用「单一独立 class 定位 + no-drag」的既有可靠结构 */
   .close {
-    position: absolute; top: 6px; right: 8px; z-index: 10;
-    width: 24px; height: 24px; border-radius: 50%;
-    border: none; background: rgba(255,255,255,.1); color: var(--lyric-color);
-    cursor: pointer; display: grid; place-items: center; font-size: 13px; line-height: 1;
-    -webkit-app-region: no-drag; transition: background .18s, transform .12s; opacity: .7;
+    position: absolute; top: 5px; right: 7px; z-index: 10;
+    width: 22px; height: 22px; border-radius: 50%;
+    border: none; background: var(--chip-bg); color: var(--lyric-color);
+    cursor: pointer; display: grid; place-items: center;
+    -webkit-app-region: no-drag; transition: background .18s, transform .12s; opacity: .62;
   }
-  .close:hover { background: rgba(255,255,255,.22); opacity: 1; }
+  .close svg { width: 11px; height: 11px; }
+  .close:hover { background: var(--chip-bg-hover); opacity: 1; }
   .close:active { transform: scale(.9); }
-  body.light .close { background: rgba(0,0,0,.08); }
-  body.light .close:hover { background: rgba(0,0,0,.16); }
-  /* v1.4.16-pre4 歌词区：裁切 + 弹性收缩，保证任何情况下都不压到下方控制条。
+  .gear {
+    position: absolute; top: 5px; right: 33px; z-index: 10;
+    width: 22px; height: 22px; border-radius: 50%;
+    border: none; background: var(--chip-bg); color: var(--lyric-color);
+    cursor: pointer; display: grid; place-items: center;
+    -webkit-app-region: no-drag; transition: background .18s, transform .12s; opacity: .62;
+  }
+  .gear svg { width: 12px; height: 12px; }
+  .gear:hover { background: var(--chip-bg-hover); opacity: 1; }
+  .gear:active { transform: scale(.9); }
+  .gear.on { opacity: 1; background: color-mix(in srgb, var(--ctrl-color) 30%, transparent); color: var(--ctrl-color); }
+  /* 歌词区：裁切 + 弹性收缩，保证任何情况下都不压到下方控制区。
      此前 .lyric 只有 place-items:center，超长歌词会溢出并盖住按钮。 */
   .lyric { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden; min-height: 0; width: 100%; }
   .line-wrap { max-width: 100%; width: 100%; overflow: hidden; }
-  /* v1.4.16-pre5 阴影减淡：原本 0 2px 20px rgba(0,0,0,.5) 在深色字上叠成一块糊影，
-     双行时两行阴影还互相叠加，看着像「字下面有块脏东西」。
-     改为「贴字描边 + 极淡扩散」两层：保证透明窗在浅色桌面上仍可读，但不再发糊。 */
+  /* 阴影保持 v1.4.16-pre5 的减淡口径（贴字描边 + 极淡扩散），不得回退成大扩散 */
   .line { font-family: var(--lyric-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: var(--lyric-font-size, 30px); font-weight: var(--lyric-font-weight, 820); text-align: center; line-height: 1.35; color: var(--lyric-color); text-shadow: 0 1px 2px rgba(0,0,0,.28), 0 0 10px rgba(0,0,0,.14); opacity: 0; transform: translateY(8px); transition: opacity .45s ease, transform .45s ease; max-width: 100%; }
   .line.show { opacity: 1; transform: translateY(0); }
   /* 单语两行：放不下就折行，不滚动 */
@@ -346,75 +367,80 @@ function getLyricHtml() {
   }
   /* 副行（译文 / AI 增强）：主行下方，字号略小、透明度略低 */
   .sub { font-family: var(--lyric-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: calc(var(--lyric-font-size, 30px) * .62); font-weight: calc(var(--lyric-font-weight, 820) * .85); line-height: 1.3; text-align: center; color: var(--lyric-color); opacity: .72; text-shadow: 0 1px 2px rgba(0,0,0,.24), 0 0 8px rgba(0,0,0,.12); margin-top: 2px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* v1.3.9-beta9 修复：idle 原硬编码 font-size:22px/font-weight:600，会覆盖 CSS 变量，
-     导致无歌词(显示歌名)时调字号粗细毫无视觉变化，看起来像"改了没反应"。改为跟随变量，仅保留略小的视觉降级。 */
+  /* 占位态（未在播放 / 无歌词 / 匹配中）：跟随字号变量，仅作视觉降级 */
   .line.idle { opacity: .45; font-size: calc(var(--lyric-font-size, 30px) * .72); font-weight: var(--lyric-font-weight, 820); }
-  .controls { display: flex; align-items: center; justify-content: center; gap: 14px; height: 44px; -webkit-app-region: no-drag; }
+  /* 底部控制坞：玻璃质感圆角条，静止时半透明让歌词更干净，移入即完全显现 */
+  .dock {
+    flex: none; width: 100%; display: flex; flex-direction: column; gap: 3px;
+    padding: 5px 12px 6px; border-radius: 13px;
+    background: var(--dock-bg); border: 1px solid var(--dock-border);
+    backdrop-filter: blur(14px) saturate(1.35);
+    opacity: .62; transition: opacity .22s ease, background .22s ease;
+    -webkit-app-region: no-drag;
+  }
+  .wrap:hover .dock { opacity: 1; }
+  /* 进度条：平时 3px 细线，悬停加粗并露出拖拽圆点 */
+  .progress { display: flex; align-items: center; gap: 8px; height: 15px; cursor: pointer; }
+  .p-track { position: relative; flex: 1; height: 3px; border-radius: 2px; background: var(--track-bg); transition: height .16s ease; }
+  .progress:hover .p-track, .progress.seeking .p-track { height: 5px; }
+  .p-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--ctrl-color); width: 0; }
+  .p-thumb { position: absolute; top: 50%; left: 0; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); transform: translateY(-50%) scale(0); transition: transform .16s ease; pointer-events: none; }
+  .progress:hover .p-thumb, .progress.seeking .p-thumb { transform: translateY(-50%) scale(1); }
+  .time { font-size: 10px; line-height: 1; color: var(--lyric-color); opacity: .62; font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: .02em; }
+  .controls { display: flex; align-items: center; justify-content: center; gap: 9px; height: 32px; }
   .btn {
-    width: 34px; height: 34px; border-radius: 50%; border: none;
-    background: color-mix(in srgb, var(--ctrl-color) 18%, transparent);
-    color: var(--ctrl-color); cursor: pointer; display: grid; place-items: center;
-    font-size: 15px; transition: background .18s, transform .12s;
+    width: 30px; height: 30px; border-radius: 50%; border: none;
+    background: transparent; color: var(--ctrl-color); cursor: pointer;
+    display: grid; place-items: center;
+    transition: background .16s, transform .12s, opacity .16s;
   }
-  .btn:hover { background: color-mix(in srgb, var(--ctrl-color) 32%, transparent); }
-  .btn:active { transform: scale(.92); }
-  .btn.play { background: var(--ctrl-color); color: #fff; width: 40px; height: 40px; font-size: 17px; }
+  .btn svg { width: 15px; height: 15px; }
+  .btn:hover { background: color-mix(in srgb, var(--ctrl-color) 18%, transparent); }
+  .btn:active { transform: scale(.9); }
+  .btn:disabled { opacity: .32; cursor: default; background: transparent; }
+  .btn.play { width: 34px; height: 34px; background: var(--ctrl-color); color: #fff; }
+  .btn.play svg { width: 16px; height: 16px; }
   .btn.play:hover { filter: brightness(1.08); }
-  #repeat { position: relative; } #repeat.off { opacity: .5; background: transparent; }
-  /* v1.3.9-beta3 齿轮外观面板开关按钮：逐字段克隆可点的 .close（同一定位结构/同 z-index/同 no-drag），
-     仅改位置(right:34px 让开 close)与图标。之前 beta1/beta2 齿轮用 .btn+inline+id 三处样式混叠，热区与图标错位致点击失灵；
-     close 一直可点证明「单一独立 class 定位 + 纯文本 + onclick」在此 drag 窗可靠，齿轮照搬即可。 */
-  .gear {
-    position: absolute; top: 6px; right: 34px; z-index: 10;
-    width: 24px; height: 24px; border-radius: 50%;
-    border: none; background: rgba(255,255,255,.1); color: var(--lyric-color);
-    cursor: pointer; display: grid; place-items: center; font-size: 14px; line-height: 1;
-    -webkit-app-region: no-drag; transition: background .18s, transform .12s; opacity: .7;
-  }
-  .gear:hover { background: rgba(255,255,255,.22); opacity: 1; }
-  .gear:active { transform: scale(.9); }
-  body.light .gear { background: rgba(0,0,0,.08); }
-  body.light .gear:hover { background: rgba(0,0,0,.16); }
+  .btn.play:disabled { background: var(--ctrl-color); opacity: .32; filter: none; }
+  #repeat { position: relative; }
+  #repeat.off { opacity: .45; background: transparent; }
+  #repeatBadge { position: absolute; top: -2px; right: -2px; min-width: 11px; height: 11px; border-radius: 6px; background: rgba(0,0,0,.78); color: #fff; font-size: 8px; font-weight: 700; line-height: 11px; text-align: center; padding: 0 2px; }
+  body.light #repeatBadge { background: rgba(0,0,0,.62); }
+  .vol { display: flex; align-items: center; gap: 5px; color: var(--lyric-color); opacity: .72; }
+  .vol svg { width: 14px; height: 14px; flex: none; }
+  .vol input { width: 78px; accent-color: var(--ctrl-color); cursor: pointer; }
+  /* 外观设置面板 */
   #appearPanel {
     display: none; position: absolute; left: 50%; transform: translateX(-50%); top: 4px;
-    z-index: 20; padding: 5px 12px; border-radius: 12px;
-    background: rgba(20, 20, 22, .92); backdrop-filter: blur(8px);
+    z-index: 20; padding: 7px 12px; border-radius: 12px;
+    background: rgba(20, 20, 22, .94); backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, .12); color: #eee;
-    font-size: 11px; line-height: 1.3; min-width: 236px;
+    font-size: 11px; line-height: 1.3; min-width: 240px;
   }
-  body.light #appearPanel { background: rgba(250, 250, 252, .95); border-color: rgba(0, 0, 0, .1); color: #333; }
+  body.light #appearPanel { background: rgba(250, 250, 252, .97); border-color: rgba(0, 0, 0, .1); color: #333; }
   body.light #appearPanel select { color-scheme: light; background: #ffffff; color: #333; border-color: rgba(0,0,0,.15); }
   body.light #appearPanel select option { background: #ffffff; color: #333; }
   #appearPanel.open { display: block; }
-  #appearPanel .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0; }
+  #appearPanel .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 3px 0; }
   #appearPanel .row label { opacity: .8; white-space: nowrap; }
-  /* v1.3.10 自动颜色：色块容器 + 行内「自动」开关；自动开启时色块置灰不可手动改，开关仍可关 */
+  /* 自动颜色：色块容器 + 行内「自动」开关；自动开启时色块置灰不可手动改，开关仍可关 */
   #appearPanel .ap-right { display: flex; align-items: center; gap: 8px; }
   #appearPanel .ap-auto { display: flex; align-items: center; gap: 3px; font-size: 11px; opacity: .75; cursor: pointer; white-space: nowrap; }
   #appearPanel .ap-auto input { accent-color: var(--ctrl-color); cursor: pointer; width: 13px; height: 13px; }
   #appearPanel .ap-right.dim { opacity: .45; }
   #appearPanel .ap-right.dim input[type="color"] { cursor: not-allowed; pointer-events: none; }
   #appearPanel input[type="color"] { width: 34px; height: 22px; border: none; border-radius: 5px; background: none; cursor: pointer; padding: 0; }
-
   #appearPanel input[type="range"] { width: 96px; accent-color: var(--ctrl-color); cursor: pointer; }
-  /* v1.3.9-beta8 修复：原生 select 展开的下拉列表配色由该元素的 color-scheme 决定，不跟 CSS 背景色，
-     导致深色面板里弹出浅色列表。在 select 上显式指定，light 主题下再切回 light。 */
-  /* v1.3.9-beta9 修复下拉浅底白字：Chromium 把 select 自身 background 用作展开列表底色，
-     beta8 的 rgba(255,255,255,.1) 半透明白混合后呈浅灰，而 color:inherit 是近白 #eee → 浅底白字看不见。
-     主窗口正常是因为它用不透明 --glass-bg-heavy。改为不透明深色底 + 显式 option 配色。 */
+  /* 原生 select 展开列表配色由 color-scheme 决定，不跟 CSS 背景色，故显式指定 */
   #appearPanel select { color-scheme: dark; width: 132px; max-width: 132px; font-size: 12px; padding: 2px 4px; border-radius: 6px; background: #2a2a2e; color: #eee; border: 1px solid rgba(255,255,255,.18); cursor: pointer; }
   #appearPanel select option { background: #2a2a2e; color: #eee; }
   #appearPanel .val { width: 34px; text-align: right; opacity: .7; font-variant-numeric: tabular-nums; }
-  #repeatBadge { position: absolute; top: -3px; right: -3px; min-width: 11px; height: 11px; border-radius: 6px; background: rgba(0,0,0,.75); color: #fff; font-size: 8px; font-weight: 700; line-height: 11px; text-align: center; padding: 0 2px; }
-  .vol { display: flex; align-items: center; gap: 6px; color: var(--lyric-color); opacity: .75; }
-  .vol svg { width: 15px; height: 15px; }
-  .vol input { width: 90px; accent-color: var(--ctrl-color); cursor: pointer; }
 </style>
 </head>
 <body>
   <div class="wrap">
-    <button class="close" id="closeBtn" title="关闭桌面歌词">✕</button>
-    <button class="gear" id="appearBtn" title="外观设置">⚙</button>
+    <button class="gear" id="appearBtn" title="外观设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+    <button class="close" id="closeBtn" title="关闭桌面歌词"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     <div id="appearPanel">
       <div class="row"><label>文字颜色</label><span class="ap-right" id="apTextRight"><label class="ap-auto">自动<input type="checkbox" id="apAutoText" /></label><input type="color" id="apTextColor" value="#ffffff" /></span></div>
       <div class="row"><label>按钮颜色</label><span class="ap-right" id="apCtrlRight"><label class="ap-auto">自动<input type="checkbox" id="apAutoCtrl" /></label><input type="color" id="apCtrlColor" value="#ff375f" /></span></div>
@@ -426,16 +452,23 @@ function getLyricHtml() {
       <div class="line-wrap"><div id="line" class="line idle">未在播放</div></div>
       <div class="line-wrap"><div id="sub" class="sub" style="display:none"></div></div>
     </div>
-    <div class="controls">
-      <button class="btn" id="prev" title="上一首">⏮</button>
-      <button class="btn play" id="play" title="播放/暂停">▶</button>
-      <button class="btn" id="next" title="下一首">⏭</button>
-      <button class="btn off" id="repeat" title="播放顺序：顺序播放"><svg id="repeatIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span id="repeatBadge" style="display:none">1</span></button>
-      <button class="btn" id="openPlayer" title="打开播放器">⤢</button>
-      <span class="vol">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-        <input type="range" id="volume" min="0" max="100" value="80" />
-      </span>
+    <div class="dock">
+      <div class="progress" id="progress" title="点击或拖动跳转">
+        <span class="time" id="timeCur">0:00</span>
+        <div class="p-track"><div class="p-fill" id="pFill"></div><div class="p-thumb" id="pThumb"></div></div>
+        <span class="time" id="timeDur">0:00</span>
+      </div>
+      <div class="controls">
+        <button class="btn" id="prev" title="上一首"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 5v14a1 1 0 0 1-1.55.83L7 13.24V19a1 1 0 0 1-2 0V5a1 1 0 0 1 2 0v5.76l10.45-6.6A1 1 0 0 1 19 5z"/></svg></button>
+        <button class="btn play" id="play" title="播放/暂停"></button>
+        <button class="btn" id="next" title="下一首"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 19V5a1 1 0 0 1 1.55-.83L17 10.76V5a1 1 0 0 1 2 0v14a1 1 0 0 1-2 0v-5.76L6.55 19.83A1 1 0 0 1 5 19z"/></svg></button>
+        <button class="btn off" id="repeat" title="播放顺序：顺序播放"><svg id="repeatIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span id="repeatBadge" style="display:none">1</span></button>
+        <button class="btn" id="openPlayer" title="打开播放器"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
+        <span class="vol">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <input type="range" id="volume" min="0" max="100" value="80" />
+        </span>
+      </div>
     </div>
   </div>
   <script>
@@ -725,6 +758,70 @@ function getLyricHtml() {
       }, 200)
     }
 
+    /* ===== v1.4.17-pre1 进度条（此前 MiniCommand.seek 与渲染层处理分支都在，但窗里没有任何 UI 能发出它）===== */
+    const SVG_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.14-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>'
+    const SVG_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.3"/><rect x="14" y="4" width="4" height="16" rx="1.3"/></svg>'
+
+    /** 秒 → m:ss */
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0))
+      const m = Math.floor(s / 60)
+      const r = s % 60
+      return m + ':' + (r < 10 ? '0' + r : String(r))
+    }
+
+    let seeking = false
+    let seekRatio = 0
+    const progressEl = $('progress')
+
+    /** 指针横坐标 → 0..1 的比例（相对轨道实际宽度） */
+    function ratioFromEvent(e) {
+      const track = progressEl.querySelector('.p-track')
+      if (!track) return 0
+      const rect = track.getBoundingClientRect()
+      if (!rect.width) return 0
+      return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+    }
+
+    function renderProgress() {
+      const dur = Number(state.duration) || 0
+      // 拖动中显示拖动位置，不被 250ms 一次的进度回流打断
+      const cur = seeking ? seekRatio * dur : (Number(state.progress) || 0)
+      const ratio = dur > 0 ? Math.min(1, Math.max(0, cur / dur)) : 0
+      const pct = (ratio * 100) + '%'
+      $('pFill').style.width = pct
+      $('pThumb').style.left = pct
+      $('timeCur').textContent = fmtTime(cur)
+      $('timeDur').textContent = fmtTime(dur)
+    }
+
+    progressEl.addEventListener('pointerdown', (e) => {
+      if (!state.hasTrack || !(Number(state.duration) > 0)) return
+      seeking = true
+      seekRatio = ratioFromEvent(e)
+      progressEl.classList.add('seeking')
+      if (progressEl.setPointerCapture) { try { progressEl.setPointerCapture(e.pointerId) } catch (err) { /* 忽略 */ } }
+      renderProgress()
+      e.preventDefault()
+    })
+    progressEl.addEventListener('pointermove', (e) => {
+      if (!seeking) return
+      seekRatio = ratioFromEvent(e)
+      renderProgress()
+    })
+    function endSeek(commit) {
+      if (!seeking) return
+      seeking = false
+      progressEl.classList.remove('seeking')
+      if (commit) {
+        const dur = Number(state.duration) || 0
+        if (dur > 0) sendCommand({ type: 'seek', value: seekRatio * dur })
+      }
+      renderProgress()
+    }
+    progressEl.addEventListener('pointerup', () => endSeek(true))
+    progressEl.addEventListener('pointercancel', () => endSeek(false))
+
     function render() {
       if (!state) return
       document.body.classList.toggle('light', (state.theme || 'dark') === 'light')
@@ -740,9 +837,11 @@ function getLyricHtml() {
       }
       // 面板控件值跟随状态（用户未在拖动时才回写，避免输入中被重置）
       syncPanelInputs()
-      $('play').textContent = state.isPlaying ? '⏸' : '▶'
+      $('play').innerHTML = state.isPlaying ? SVG_PAUSE : SVG_PLAY
+      $('play').title = state.isPlaying ? '暂停' : '播放'
       $('play').disabled = $('prev').disabled = $('next').disabled = !state.hasTrack
       if (volInput.value !== String(state.volume)) volInput.value = state.volume
+      renderProgress()
       renderRepeatBtn()
       renderLyric()
       tryFillFonts()  // v1.3.9-beta7 移到歌词渲染之后：解耦，字体问题不再拖垮歌词
@@ -750,7 +849,6 @@ function getLyricHtml() {
 
     // 播放顺序按钮：四态循环切换 none → all → one → shuffle → none（v1.3.2 / v1.3.4 换 lucide 风格 SVG 跟随主题色）
     // SVG path 与主窗口 lucide-react 的 ArrowRight / Repeat / Repeat1 / Shuffle 保持一致
-    const SVG_ARROW_RIGHT = '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>'
     const SVG_REPEAT = '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'
     const SVG_REPEAT1 = SVG_REPEAT + '<path d="M11 10h1v4"/>'
     const SVG_SHUFFLE = '<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/>'
@@ -763,10 +861,11 @@ function getLyricHtml() {
     function renderRepeatBtn() {
       const m = REPEAT_META[state.repeatMode] || REPEAT_META.none
       const icon = $('repeatIcon')
-      const badge = $('repeatBadge')
       icon.innerHTML = m.icon
+      const badge = $('repeatBadge')
       badge.style.display = m.badge ? 'block' : 'none'
-      $('repeat').title = m.title; $('repeat').classList.toggle('off', state.repeatMode === 'none')
+      $('repeat').title = m.title
+      $('repeat').classList.toggle('off', state.repeatMode === 'none')
     }
 
     onState((next) => {
@@ -792,18 +891,13 @@ function getLyricHtml() {
     // v1.3.9-beta4 真因：beta3 gear handler 写在第437行(所有面板初始化之后)，若其间任一句运行时抛错则脚本中断、
     // addEventListener 根本没注册→:active(CSS)有动画但无反应。close 在363行早于该段故正常。修复：handler 紧跟 close 注册，
     // 用与 close 完全相同的 onclick，元素现取不依赖后置 apPanel 变量，彻底排除注册时机/抛错中断/作用域三因素。
-    $('appearBtn').onclick = () => { document.getElementById('appearPanel').classList.toggle('open') }
+    $('appearBtn').onclick = () => {
+      const panel = document.getElementById('appearPanel')
+      const open = panel.classList.toggle('open')
+      document.getElementById('appearBtn').classList.toggle('on', open)
+    }
     $('repeat').onclick = () => sendCommand({ type: 'cycle-repeat-mode' })
     $('openPlayer').onclick = () => sendCommand({ type: 'show-player' })
-    // v1.3.10 自动颜色开启时，对应手动取色块置灰禁用（文字色←封面提色，按钮色←背景采样）
-    function syncColorAutoDisabled() {
-      const tOn = Boolean(state.autoTextColor)
-      const cOn = Boolean(state.autoControlColor)
-      apTextColor.disabled = tOn
-      apCtrlColor.disabled = cOn
-      apTextColor.parentNode && apTextColor.parentNode.classList.toggle('ap-dim', tOn)
-      apCtrlColor.parentNode && apCtrlColor.parentNode.classList.toggle('ap-dim', cOn)
-    }
     volInput.addEventListener('input', () => sendCommand({ type: 'volume', value: Number(volInput.value) }))
 
     // ===== v1.3.6 外观设置小面板 =====
@@ -952,16 +1046,25 @@ function createLyricWindow() {
   // workArea 而非 bounds 计算，避开任务栏；y 取底部上留一个边距，让歌词落在常见桌面歌词位置。
   // 用户仍可拖动窗体改位置（本窗不持久化位置，每次新建回到此处）。
   const { workArea } = screen.getPrimaryDisplay()
-  const WIN_W = 620
   /*
-   * v1.4.16-pre4：150 → 170。
+   * v1.4.17-pre1：620 → 660。
+   *
+   * 底部控制区从「一行裸按钮」改成带进度条的玻璃控制坞，横向多出
+   * 两个时间标签（m:ss），620 宽时音量条会被挤到贴边。
+   */
+  const WIN_W = 660
+  /*
+   * v1.4.16-pre4：150 → 170；v1.4.17-pre1：170 → 196。
    *
    * 双语歌词要占「主行 + 副行」两行，150 高扣掉内边距与控制条后
    * 歌词区只剩约 98px，默认字号下勉强够、调大字号就开始压到控制条。
    * 加高 20px 后常见字号（30~45）都能完整显示两行。
+   *
+   * pre1 再加 26px：控制坞新增进度条行（15px）与坞内上下内边距（11px），
+   * 不加高就会反过来把歌词区压回 98px 以下——等于用新功能换掉旧能力。
    * y 仍按底边反算，所以加高只是把顶边上移，歌词不会跳位置。
    */
-  const WIN_H = 170
+  const WIN_H = 196
   const BOTTOM_GAP = 60
   lyricWindow = new BrowserWindow({
     width: WIN_W,
