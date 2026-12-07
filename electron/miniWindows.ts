@@ -4,6 +4,17 @@ import { fileURLToPath } from 'url'
 import { collectSystemFonts } from './systemFonts'
 import { openPicker } from './colorPicker'
 import { extractCoverTextColor, sampleControlColor } from './autoColor'
+import {
+  DEFAULT_LYRIC_H,
+  DEFAULT_LYRIC_W,
+  defaultBoundsFor,
+  flushLyricWindowState,
+  getLyricLayer,
+  rememberLyricBounds,
+  resolveLyricBounds,
+  snapToEdges,
+  type LyricLayer,
+} from './lyricWindowState'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -1074,42 +1085,65 @@ function getLyricHtml() {
 </html>`
 }
 
+/**
+ * v1.4.18-pre1（A）：显示前把窗拉回一个可见位置。
+ *
+ * 拔掉副屏、改分辨率、从扩展坞断开——这些都会让上次的坐标落在屏幕外。
+ * 每次显示都重新解析一次，用户就不用去任务管理器里救窗。
+ */
+function applySavedBounds(win: BrowserWindow): void {
+  if (!win || win.isDestroyed()) return
+  try {
+    const resolved = resolveLyricBounds()
+    const cur = win.getBounds()
+    // 已经在可见位置就不动，避免每次显示都重置用户刚拖好的位置
+    if (cur.x === resolved.bounds.x && cur.y === resolved.bounds.y
+      && cur.width === resolved.bounds.width && cur.height === resolved.bounds.height) return
+    const visible = screen.getAllDisplays().some((d) => {
+      const a = d.workArea
+      const ox = Math.min(cur.x + cur.width, a.x + a.width) - Math.max(cur.x, a.x)
+      const oy = Math.min(cur.y + cur.height, a.y + a.height) - Math.max(cur.y, a.y)
+      return ox >= 40 && oy >= 20
+    })
+    if (!visible) win.setBounds(resolved.bounds, false)
+  } catch {
+    /* 解析失败保持现状，不影响显示 */
+  }
+}
+
 function createLyricWindow() {
   if (lyricWindow && !lyricWindow.isDestroyed()) return lyricWindow
-  // v1.3.9-pre6 初次显示位置：屏幕下方水平居中（此前未设 x/y，Electron 默认居中于屏幕）。用主屏
-  // workArea 而非 bounds 计算，避开任务栏；y 取底部上留一个边距，让歌词落在常见桌面歌词位置。
-  // 用户仍可拖动窗体改位置（本窗不持久化位置，每次新建回到此处）。
-  const { workArea } = screen.getPrimaryDisplay()
   /*
-   * v1.4.17-pre1：620 → 660。
+   * v1.4.18-pre1（A + E）：
    *
-   * 底部控制区从「一行裸按钮」改成带进度条的玻璃控制坞，横向多出
-   * 两个时间标签（m:ss），620 宽时音量条会被挤到贴边。
+   * 此前这里是写死的「主屏底部居中」，且每次新建都回到那个位置
+   * ——关掉再开就跳回右下角，是长期抱怨点。
+   * 现在位置/尺寸/所属屏从 lyricWindowState 读，按屏分桶保存；
+   * 越界（拔屏、改分辨率）时自动回落到该屏默认位，不会把窗弄丢。
    */
-  const WIN_W = 660
+  const resolved = resolveLyricBounds()
+  const layer = resolved.layer
   /*
-   * v1.4.16-pre4：150 → 170；v1.4.17-pre1：170 → 196。
+   * 尺寸来源：状态里记的（用户滚轮缩放过就用缩放后的），否则默认 660×196。
    *
-   * 双语歌词要占「主行 + 副行」两行，150 高扣掉内边距与控制条后
-   * 歌词区只剩约 98px，默认字号下勉强够、调大字号就开始压到控制条。
-   * 加高 20px 后常见字号（30~45）都能完整显示两行。
-   *
-   * pre1 再加 26px：控制坞新增进度条行（15px）与坞内上下内边距（11px），
-   * 不加高就会反过来把歌词区压回 98px 以下——等于用新功能换掉旧能力。
-   * y 仍按底边反算，所以加高只是把顶边上移，歌词不会跳位置。
+   * 默认值的来历：620→660 是因为控制坞多了两个时间标签；170→196 是因为
+   * 控制坞多了进度条行。改动这两个数字要同步 lyricWindowState 的默认值。
    */
-  const WIN_H = 196
-  const BOTTOM_GAP = 60
+  const { width: WIN_W, height: WIN_H } = resolved.bounds
   lyricWindow = new BrowserWindow({
     width: WIN_W,
     height: WIN_H,
-    x: workArea.x + Math.round((workArea.width - WIN_W) / 2),
-    y: workArea.y + workArea.height - WIN_H - BOTTOM_GAP,
+    x: resolved.bounds.x,
+    y: resolved.bounds.y,
+    minWidth: 320,
+    minHeight: 120,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
-    resizable: false,
-    alwaysOnTop: true,
+    // A 项：允许调尺寸（F 项的滚轮缩放也走这里）
+    resizable: true,
+    // D 项：层级由状态决定，'normal' 时不压全屏
+    alwaysOnTop: layer === 'always',
     skipTaskbar: true,
     hasShadow: false,
     focusable: false,
@@ -1119,8 +1153,35 @@ function createLyricWindow() {
       preload: miniPreloadPath(),
     },
   })
+  if (layer === 'always') lyricWindow.setAlwaysOnTop(true, 'screen-saver')
   lyricWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(getLyricHtml())}`)
-  lyricWindow.on('closed', () => { lyricWindow = null })
+
+  /*
+   * A + E：拖动/缩放后记住落点。
+   *
+   * - moved：用户拖完松手。拖动**过程中**不吸附也不写盘——
+   *   中途吸附会把窗从光标下拽走，写盘则是纯浪费。
+   * - moved 里做边缘吸附（E），吸附结果直接 setBounds，
+   *   用户会看到窗「咔」地贴边，这是他要的行为。
+   */
+  lyricWindow.on('moved', () => {
+    if (!lyricWindow || lyricWindow.isDestroyed()) return
+    const raw = lyricWindow.getBounds()
+    const snapped = snapToEdges(raw)
+    if (snapped.x !== raw.x || snapped.y !== raw.y) {
+      lyricWindow.setBounds(snapped, false)
+    }
+    rememberLyricBounds(snapped, layer)
+  })
+  lyricWindow.on('resized', () => {
+    if (!lyricWindow || lyricWindow.isDestroyed()) return
+    rememberLyricBounds(lyricWindow.getBounds(), layer)
+  })
+  lyricWindow.on('closed', () => {
+    // 关闭前把待写的状态落盘，避免防抖窗口内丢位置
+    flushLyricWindowState()
+    lyricWindow = null
+  })
   return lyricWindow
 }
 
@@ -1130,7 +1191,14 @@ export function showLyricWindow() {
   // 取消待执行的淡出隐藏，回到"可见"意图
   if (pendingHideTimer) { clearTimeout(pendingHideTimer); pendingHideTimer = null }
   lyricHiding = false
-  win.setAlwaysOnTop(true, 'screen-saver')
+  /*
+   * v1.4.18-pre2（D）：层级跟随状态，不再无条件钉死在 screen-saver。
+   * 'normal' 档要让用户能把窗压到全屏视频之下。
+   */
+  if (getLyricLayer() === 'always') win.setAlwaysOnTop(true, 'screen-saver')
+  else win.setAlwaysOnTop(false)
+  // 每次显示前重新校验落点：这期间可能拔了屏或改了分辨率
+  applySavedBounds(win)
   win.showInactive()
   // v1.4.5-pre2 淡入：向歌词窗下发显示信号触发 .wrap CSS 过渡。
   // 首帧新建窗 webContents 尚未加载完，此时 send 会丢，故挂 did-finish-load 补发；复用窗直接发。
@@ -1206,6 +1274,19 @@ export function onMainWindowActivityChanged() {
 export function registerMiniWindowHandlers(opts: { getMainWindow: () => BrowserWindow | null; onLyricVisibleChange?: () => void }) {
   getMainWindow = opts.getMainWindow
   onLyricVisibleChanged = opts.onLyricVisibleChange ?? null
+
+  /*
+   * v1.4.18-pre1（E）：显示器拔插 / 分辨率变化后把歌词窗拉回可见区域。
+   *
+   * 不挂这个监听的话，拔掉副屏后窗会留在已经不存在的坐标上——
+   * 用户既看不到也拖不回来（窗在屏幕外，鼠标够不着）。
+   */
+  const onDisplaysChanged = () => {
+    if (lyricWindow && !lyricWindow.isDestroyed()) applySavedBounds(lyricWindow)
+  }
+  screen.on('display-removed', onDisplaysChanged)
+  screen.on('display-added', onDisplaysChanged)
+  screen.on('display-metrics-changed', onDisplaysChanged)
 
   // 主窗口渲染层 → 主进程：推送完整播放状态
   // 入站状态不包含 fontList：字体列表是主进程自己枚举并缓存（cachedFontList），
