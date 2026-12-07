@@ -11,6 +11,7 @@ import {
   flushLyricWindowState,
   getLyricLayer,
   rememberLyricBounds,
+  rememberLyricLayer,
   resolveLyricBounds,
   snapToEdges,
   type LyricLayer,
@@ -95,6 +96,9 @@ export type MiniCommand =
   | { type: 'show-player' }
   | { type: 'update-lyric-appearance'; lyricTextColor?: string; lyricControlColor?: string; lyricFontSize?: number; lyricFontWeight?: number; lyricFontFamily?: string; autoLyricTextColor?: string; autoLyricControlColor?: string; autoTextColor?: boolean; autoControlColor?: boolean; lyricBgOpacity?: number }
   | { type: 'pick-color'; target: 'text' | 'ctrl'; current?: string }
+  // v1.4.18-pre2（B/D）：锁定穿透、切换置顶层级
+  | { type: 'toggle-lock' }
+  | { type: 'cycle-layer' }
 
 const defaultState: MiniPlayerState = {
   hasTrack: false,
@@ -206,6 +210,25 @@ const HIDE_ANIM_MS = 220 // 须 ≥ CSS .wrap 淡出时长，留缓冲确保动�
 // 实际可见 = lyricIntent && !抑制
 let lyricIntent = false
 let nowPlayingOpen = false
+
+/*
+ * v1.4.18-pre2（B）：锁定 / 点击穿透。
+ *
+ * 锁定后窗对鼠标完全透明——鼠标事件穿到下面的窗口去。这是「当歌词用」
+ * 与「当浮窗用」的分界：看文档、玩游戏时歌词飘在上面但不挡操作。
+ *
+ * 解锁靠歌词窗自己的「鼠标移到控制坞就临时恢复可点」这条路（见下方
+ * mini:lock-hover），否则锁上之后连解都解不开——那是把自己关在门外。
+ */
+let lyricLocked = false
+
+/*
+ * v1.4.18-pre2（D）：置顶层级。
+ *
+ * always = 始终置顶（screen-saver 层，压过全屏）
+ * normal = 普通窗口（不全屏时仍在上层，进全屏视频就被盖住）
+ */
+let lyricLayer: LyricLayer = 'always'
 // 歌词可见性变化时回推主进程（用于刷新托盘菜单按钮态）
 let onLyricVisibleChanged: (() => void) | null = null
 
@@ -286,6 +309,25 @@ function handleCommand(cmd: MiniCommand) {
       // 渲染层经 useMiniWindowSync 推回 mini:state 实现闭环即时生效
       sendMainCommand(cmd)
       break
+    case 'toggle-lock': {
+      /*
+       * v1.4.18-pre2（B）：锁定 = 整窗穿透。
+       *
+       * 锁定后不能靠点击解锁（鼠标事件根本不进这个窗），所以歌词窗里
+       * 必须始终留一条「热区」——见 forwardMouse，光标进入窗口区域时
+       * 主进程会临时取消穿透并通知渲染层显示解锁按钮。
+       */
+      lyricLocked = !lyricLocked
+      applyClickThrough()
+      break
+    }
+    case 'cycle-layer': {
+      // v1.4.18-pre2（D）：always ⇄ normal 两档循环
+      lyricLayer = lyricLayer === 'always' ? 'normal' : 'always'
+      rememberLyricLayer(lyricLayer)
+      applyLayer()
+      break
+    }
     case 'pick-color': {
       // v1.3.9-pre3 桌面歌词面板取色：主进程弹自写取色面板窗（data: 窗无法 invoke，改由主进程发起），
       // 携带当前色作初始值。面板确定后选中色转成单字段 update-lyric-appearance 复用既有外观回流闭环，取消则不动。
@@ -388,6 +430,17 @@ function getLyricHtml() {
   .gear:hover { background: var(--chip-bg-hover); opacity: 1; }
   .gear:active { transform: scale(.9); }
   .gear.on { opacity: 1; background: color-mix(in srgb, var(--ctrl-color) 30%, transparent); color: var(--ctrl-color); }
+  /*
+   * v1.4.18-pre2（B）：锁定态视觉。
+   *
+   * 锁定后整窗穿透，只有光标靠近时才临时可点。这时候必须让用户
+   * **看得出来**它是锁着的，否则会以为窗坏了（点不动、也关不掉）。
+   */
+  body.locked .lyric { opacity: .55; }
+  body.locked .progress, body.locked .controls > .btn, body.locked .vol { opacity: .35; pointer-events: none; }
+  /* 悬停临时可点时，解锁按钮必须最亮，否则用户找不到出口 */
+  body.locked.hover .gear, body.locked.hover #lockBtn { opacity: 1; }
+  body.locked.hover #lockBtn { background: color-mix(in srgb, var(--ctrl-color) 40%, transparent); color: #fff; }
   /* 歌词区：裁切 + 弹性收缩，保证任何情况下都不压到下方控制区。
      此前 .lyric 只有 place-items:center，超长歌词会溢出并盖住按钮。 */
   .lyric { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden; min-height: 0; width: 100%; }
@@ -471,6 +524,8 @@ function getLyricHtml() {
 <body>
   <div class="wrap">
     <div class="bg" aria-hidden="true"></div>
+    <button class="gear" id="layerBtn" title="置顶层级：始终置顶" style="right:59px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/></svg></button>
+    <button class="gear" id="lockBtn" title="锁定（点击穿透，不挡操作）" style="right:85px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></button>
     <button class="gear" id="appearBtn" title="外观设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     <button class="close" id="closeBtn" title="关闭桌面歌词"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     <div id="appearPanel">
@@ -505,16 +560,37 @@ function getLyricHtml() {
     </div>
   </div>
   <script>
-    const { onState, sendCommand, onVisibility } = window.miniAPI
+    const { onState, sendCommand, onVisibility, onLock, onLockHover, onLayer } = window.miniAPI
     // v1.4.5-pre2 显隐动画：主进程下发 show/hide，切换 .wrap.shown 触发 CSS 淡入/淡出
     if (onVisibility) onVisibility((v) => {
       const w = document.querySelector('.wrap')
       if (w) w.classList.toggle('shown', Boolean(v && v.show))
     })
+    if (onLock) onLock((v) => {
+      locked = Boolean(v && v.locked)
+      document.body.classList.toggle('locked', locked)
+      const btn = document.getElementById('lockBtn')
+      if (btn) btn.classList.toggle('on', locked)
+      if (btn) btn.title = locked ? '已锁定（鼠标移入可解锁）' : '锁定（点击穿透，不挡操作）'
+    })
+    if (onLockHover) onLockHover((v) => {
+      document.body.classList.toggle('hover', Boolean(v && v.hovering))
+    })
+    if (onLayer) onLayer((v) => {
+      layerMode = v && v.layer === 'normal' ? 'normal' : 'always'
+      const btn = document.getElementById('layerBtn')
+      if (btn) {
+        btn.classList.toggle('on', layerMode === 'always')
+        btn.title = layerMode === 'always' ? '置顶层级：始终置顶（点击改为不压全屏）' : '置顶层级：不压全屏（点击改为始终置顶）'
+      }
+    })
     let state = { hasTrack:false, title:'', artist:'', coverUrl:'', isPlaying:false, volume:80, isMuted:false, progress:0, duration:0, lyricLines:[], synced:false, theme:'dark', lyricTextColor:'#ffffff', lyricControlColor:'#ff375f', lyricFontSize:30, lyricFontWeight:820, lyricFontFamily:'system-ui', lyricBgOpacity:52, repeatMode:'none', autoTextColor:false, autoControlColor:false, autoLyricTextColor:'', autoLyricControlColor:'', noLyric:false }
     const $ = (id) => document.getElementById(id)
     const volInput = $('volume')
     let lyricTimer = null
+    /* v1.4.18-pre2（B/D）：锁定态与置顶层级 */
+    let locked = false
+    let layerMode = 'always'
     // v1.3.10 有效色：开关开且自动色就绪→显示自动色，否则回落到手动色（state.lyric*Color 永不被自动色覆盖，
     // 所以关闭开关天然回到开启前的手动色）。手动色与自动色是两份数据，互不污染。
     function effTextColor() {
@@ -934,6 +1010,8 @@ function getLyricHtml() {
     }
     $('repeat').onclick = () => sendCommand({ type: 'cycle-repeat-mode' })
     $('openPlayer').onclick = () => sendCommand({ type: 'show-player' })
+    $('lockBtn').onclick = () => sendCommand({ type: 'toggle-lock' })
+    $('layerBtn').onclick = () => sendCommand({ type: 'cycle-layer' })
     volInput.addEventListener('input', () => sendCommand({ type: 'volume', value: Number(volInput.value) }))
 
     // ===== v1.3.6 外观设置小面板 =====
@@ -1086,6 +1164,105 @@ function getLyricHtml() {
 }
 
 /**
+ * v1.4.18-pre2（B）：把「锁定」落到窗口上。
+ *
+ * 锁定 = setIgnoreMouseEvents(true, { forward: true })。
+ * forward 必须开：不开的话连 mousemove 都收不到，就没法做「光标靠近
+ * 控制坞就临时解除穿透」——用户会被锁在外面，只能去任务栏杀进程。
+ */
+function applyClickThrough(): void {
+  if (!lyricWindow || lyricWindow.isDestroyed()) return
+  try {
+    if (lyricLocked) {
+      lyricWindow.setIgnoreMouseEvents(true, { forward: true })
+    } else {
+      lyricWindow.setIgnoreMouseEvents(false)
+    }
+  } catch {
+    /* 平台不支持穿透时退化为不穿透，不影响其它功能 */
+  }
+  // 通知渲染层切换锁定态 UI（解锁按钮 / 锁定提示）
+  if (lyricWindow && !lyricWindow.isDestroyed()) {
+    lyricWindow.webContents.send('mini:lock', { locked: lyricLocked })
+  }
+}
+
+/**
+ * v1.4.18-pre2（D）：把层级落到窗口上。
+ *
+ * screen-saver 档能压过全屏；normal 档交给系统正常排序。
+ * 注意 normal 不是「沉底」——只是想让它别压全屏视频。
+ */
+function applyLayer(): void {
+  if (!lyricWindow || lyricWindow.isDestroyed()) return
+  try {
+    if (lyricLayer === 'always') {
+      lyricWindow.setAlwaysOnTop(true, 'screen-saver')
+    } else {
+      lyricWindow.setAlwaysOnTop(false)
+    }
+  } catch {
+    /* 层级设置失败不影响窗口可用性 */
+  }
+  if (lyricWindow && !lyricWindow.isDestroyed()) {
+    lyricWindow.webContents.send('mini:layer', { layer: lyricLayer })
+  }
+}
+
+/**
+ * v1.4.18-pre2（B）：锁定态下的「逃生热区」。
+ *
+ * 做法：穿透开着时，主进程按光标位置判断。光标落在窗口范围内就临时
+ * 取消穿透（此时用户能点到解锁按钮），离开窗口再恢复穿透。
+ *
+ * 只在锁定态生效，平时完全不动——不锁定就没有这个问题。
+ * 用 getCursorScreenPoint 而不是监听 DOM mousemove：穿透后 DOM 收不到事件。
+ */
+let hoverTimer: ReturnType<typeof setInterval> | null = null
+let hoveringWindow = false
+
+function startHoverWatch(): void {
+  if (hoverTimer) return
+  hoverTimer = setInterval(() => {
+    if (!lyricLocked || !lyricWindow || lyricWindow.isDestroyed()) {
+      if (hoveringWindow) {
+        hoveringWindow = false
+        if (lyricWindow && !lyricWindow.isDestroyed()) {
+          lyricWindow.setIgnoreMouseEvents(true, { forward: true })
+          lyricWindow.webContents.send('mini:lock-hover', { hovering: false })
+        }
+      }
+      return
+    }
+    try {
+      const pt = screen.getCursorScreenPoint()
+      const b = lyricWindow.getBounds()
+      const inside = pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height
+      if (inside === hoveringWindow) return
+      hoveringWindow = inside
+      if (inside) {
+        // 光标进来：临时可点，让用户能按解锁
+        lyricWindow.setIgnoreMouseEvents(false)
+        lyricWindow.webContents.send('mini:lock-hover', { hovering: true })
+      } else {
+        lyricWindow.setIgnoreMouseEvents(true, { forward: true })
+        lyricWindow.webContents.send('mini:lock-hover', { hovering: false })
+      }
+    } catch {
+      /* 读光标失败就跳过这一拍 */
+    }
+  }, 160)
+}
+
+function stopHoverWatch(): void {
+  if (hoverTimer) {
+    clearInterval(hoverTimer)
+    hoverTimer = null
+  }
+  hoveringWindow = false
+}
+
+/**
  * v1.4.18-pre1（A）：显示前把窗拉回一个可见位置。
  *
  * 拔掉副屏、改分辨率、从扩展坞断开——这些都会让上次的坐标落在屏幕外。
@@ -1180,8 +1357,10 @@ function createLyricWindow() {
   lyricWindow.on('closed', () => {
     // 关闭前把待写的状态落盘，避免防抖窗口内丢位置
     flushLyricWindowState()
+    stopHoverWatch()
     lyricWindow = null
   })
+  startHoverWatch()
   return lyricWindow
 }
 

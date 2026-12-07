@@ -289,6 +289,10 @@ export type MiniCommand =
   | { type: 'show-lyric-window' }
   | { type: 'close-lyric-window' }
   | { type: 'show-player' }
+  /** v1.4.18-pre2（B）：锁定整窗点击穿透 */
+  | { type: 'toggle-lock' }
+  /** v1.4.18-pre2（D）：切换置顶层级（always ⇄ normal） */
+  | { type: 'cycle-layer' }
   | { type: 'update-lyric-appearance'; lyricTextColor?: string; lyricControlColor?: string; lyricFontSize?: number; lyricFontWeight?: number; lyricFontFamily?: string; autoLyricTextColor?: string; autoLyricControlColor?: string; autoTextColor?: boolean; autoControlColor?: boolean; lyricBgOpacity?: number }
 
 export interface WebdavConfigInput {
@@ -349,6 +353,10 @@ declare global {
       /** 上报播放页（NowPlaying）开关状态，主进程据此计算桌面歌词抑制 */
       setNowPlayingOpen?: (open: boolean) => void
       onOpenNowPlaying?: (callback: () => void) => () => void
+      /** v1.4.18-pre2：锁定态 / 锁定悬停 / 置顶层级变化 */
+      onLock?: (callback: (v: { locked: boolean }) => void) => () => void
+      onLockHover?: (callback: (v: { hovering: boolean }) => void) => () => void
+      onLayer?: (callback: (v: { layer: 'always' | 'normal' }) => void) => () => void
       openExternal: (url: string) => Promise<void>
       listSystemFonts: () => Promise<string[]>
       openColorPicker?: (initialHex?: string) => Promise<string | null>

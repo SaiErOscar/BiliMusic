@@ -15,4 +15,20 @@ contextBridge.exposeInMainWorld('miniAPI', {
     ipcRenderer.on('mini:visibility', listener)
     return () => ipcRenderer.removeListener('mini:visibility', listener)
   },
+  // v1.4.18-pre2（B/D）：锁定态与置顶层级变化
+  onLock: (callback) => {
+    const listener = (_event, v) => callback(v)
+    ipcRenderer.on('mini:lock', listener)
+    return () => ipcRenderer.removeListener('mini:lock', listener)
+  },
+  onLockHover: (callback) => {
+    const listener = (_event, v) => callback(v)
+    ipcRenderer.on('mini:lock-hover', listener)
+    return () => ipcRenderer.removeListener('mini:lock-hover', listener)
+  },
+  onLayer: (callback) => {
+    const listener = (_event, v) => callback(v)
+    ipcRenderer.on('mini:layer', listener)
+    return () => ipcRenderer.removeListener('mini:layer', listener)
+  },
 })
