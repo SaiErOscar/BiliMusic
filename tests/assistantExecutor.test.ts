@@ -101,11 +101,11 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-/* ================= 1. 全覆盖：62 个动作都有执行分支 ================= */
+/* ================= 1. 全覆盖：63 个动作都有执行分支 ================= */
 
 describe('动作覆盖：注册表里每个动作都能被执行', () => {
-  it('注册表确实是 62 条，confirm 恰好 2 条', () => {
-    expect(ASSISTANT_ACTIONS.length).toBe(62)
+  it('注册表确实是 63 条，confirm 恰好 2 条', () => {
+    expect(ASSISTANT_ACTIONS.length).toBe(63)
     const confirmIds = ASSISTANT_ACTIONS.filter(a => a.risk === 'confirm').map(a => a.id)
     expect(confirmIds.sort()).toEqual(['export.mv-single', 'playlist.delete'])
   })
@@ -133,6 +133,8 @@ describe('动作覆盖：注册表里每个动作都能被执行', () => {
     if (actionId === 'settings.set-playbackRate') params.playbackRate = 1.5
     // v1.4.17：背景透明度 0–100，0 合法
     if (actionId === 'settings.set-lyricBgOpacity') params.lyricBgOpacity = 52
+    // v1.4.18-pre3：长句策略枚举
+    if (actionId === 'settings.set-lyricLineMode') params.lyricLineMode = 'auto'
     return params
   }
 
@@ -164,9 +166,9 @@ describe('动作覆盖：注册表里每个动作都能被执行', () => {
     }
   })
 
-  it('settings 的 39 个字段全部命中：可设置的 32 条成功，7 条只读字段给出可读拒绝', async () => {
+  it('settings 的 40 个字段全部命中：可设置的 33 条成功，7 条只读字段给出可读拒绝', async () => {
     const settingsActions = ASSISTANT_ACTIONS.filter(a => a.group === 'settings')
-    expect(settingsActions.length).toBe(39)
+    expect(settingsActions.length).toBe(40)
 
     const base = ctx(makePlayer())
     const writable: string[] = []
@@ -185,7 +187,7 @@ describe('动作覆盖：注册表里每个动作都能被执行', () => {
       }
     }
 
-    expect(writable.length).toBe(32)
+    expect(writable.length).toBe(33)
     expect(readonly.sort()).toEqual([
       // v1.4.17：这两个开关各对应一次「需二次确认」的用户决定，只读
       'settings.set-aiAgentMode',

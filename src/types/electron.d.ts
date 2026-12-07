@@ -293,6 +293,10 @@ export type MiniCommand =
   | { type: 'toggle-lock' }
   /** v1.4.18-pre2（D）：切换置顶层级（always ⇄ normal） */
   | { type: 'cycle-layer' }
+  /** v1.4.18-pre3（C）：切换静音 */
+  | { type: 'toggle-mute' }
+  /** v1.4.18-pre3（F）：滚轮缩放整窗 */
+  | { type: 'zoom'; scale: number }
   | { type: 'update-lyric-appearance'; lyricTextColor?: string; lyricControlColor?: string; lyricFontSize?: number; lyricFontWeight?: number; lyricFontFamily?: string; autoLyricTextColor?: string; autoLyricControlColor?: string; autoTextColor?: boolean; autoControlColor?: boolean; lyricBgOpacity?: number }
 
 export interface WebdavConfigInput {

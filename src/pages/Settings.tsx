@@ -1008,6 +1008,17 @@ export default function Settings() {
                 <span style={{ marginLeft: 6, minWidth: 28, display: 'inline-block' }}>{settings.lyricFontSize}</span>
                 <input type="range" min={0} max={100} step={1} value={settings.lyricBgOpacity} onChange={(e) => setAppSettings({ lyricBgOpacity: Number(e.target.value) })} style={{ width: 110, marginLeft: 10, accentColor: 'var(--color-primary)' }} />
                 <span style={{ marginLeft: 6, minWidth: 36, display: 'inline-block' }}>{settings.lyricBgOpacity}%</span>
+                <select
+                  className="settings-select"
+                  style={{ marginLeft: 10 }}
+                  value={settings.lyricLineMode}
+                  onChange={(e) => setAppSettings({ lyricLineMode: e.target.value as 'auto' | 'oneline' | 'wrap' })}
+                  title="长歌词的处理方式"
+                >
+                  <option value="auto">自动</option>
+                  <option value="oneline">单行滚动</option>
+                  <option value="wrap">折行不滚</option>
+                </select>
               </SettingsRow>
               <SettingsRow label="歌词粗细" description="桌面歌词的文字粗细（400-900，桌面歌词窗内也可调）">
                 <input type="range" min={400} max={900} step={20} value={settings.lyricFontWeight} onChange={(e) => setAppSettings({ lyricFontWeight: Number(e.target.value) })} style={{ width: 140, accentColor: 'var(--color-primary)' }} />

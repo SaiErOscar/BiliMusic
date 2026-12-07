@@ -114,6 +114,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
    * 与 v1.4.16 控制坞原本的 .52 半透明一致，升级用户观感零变化。
    */
   lyricBgOpacity: 52,
+  // v1.4.18-pre3（G）：默认仍走既有三档规则，升级用户观感零变化
+  lyricLineMode: 'auto',
   /*
    * v1.4.17-pre3 AI Agent 模式默认关闭。
    *

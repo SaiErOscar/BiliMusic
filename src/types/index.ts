@@ -171,6 +171,14 @@ export interface AppSettings {
    */
   lyricBgOpacity: number
   /**
+   * v1.4.18-pre3（G）：长句处理策略。
+   *
+   * auto（默认）= 既有三档规则：放得下居中、单语略超宽折两行、
+   * 双语或两行也放不下则横向滚一次。
+   * oneline = 永远单行滚动；wrap = 永远折行不滚动。
+   */
+  lyricLineMode: 'auto' | 'oneline' | 'wrap'
+  /**
    * v1.4.17-pre3 AI Agent 模式（默认关闭）。
    *
    * 开启后，AI 可以连续多轮自行决定调用工具（播放控制、歌单、收藏、

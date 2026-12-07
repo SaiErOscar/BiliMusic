@@ -408,6 +408,16 @@ const SETTING_SPECS: SettingSpec[] = [
     param: req('lyricFontFamily', 'string', '字体族名，如 system-ui'),
   },
   {
+    field: 'lyricLineMode',
+    label: '桌面歌词长句策略',
+    aliases: ['歌词长句', '歌词滚动方式', '歌词折行'],
+    param: req('lyricLineMode', 'enum', '长句处理方式', [
+      { value: 'auto', label: '自动' },
+      { value: 'oneline', label: '单行滚动' },
+      { value: 'wrap', label: '折行不滚' },
+    ]),
+  },
+  {
     field: 'lyricBgOpacity',
     label: '桌面歌词背景透明度',
     aliases: ['歌词背景透明度', '歌词背景', '歌词透明度'],

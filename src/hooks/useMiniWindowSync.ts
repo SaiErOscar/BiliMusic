@@ -206,6 +206,10 @@ export function useMiniWindowSync() {
     lyricFontSize: settings.lyricFontSize,
     lyricFontWeight: settings.lyricFontWeight,
     lyricFontFamily: settings.lyricFontFamily,
+    // v1.4.17 漏项补回：背景不透明度此前没有下发，主进程一直用默认 52
+    lyricBgOpacity: settings.lyricBgOpacity,
+    // v1.4.18-pre3（G）：长句策略一起下发
+    lyricLineMode: settings.lyricLineMode,
     repeatMode: player.repeatMode,
     autoTextColor: settings.autoTextColor,
     autoControlColor: settings.autoControlColor,
@@ -229,6 +233,8 @@ export function useMiniWindowSync() {
     settings.lyricFontSize,
     settings.lyricFontWeight,
     settings.lyricFontFamily,
+    settings.lyricBgOpacity,
+    settings.lyricLineMode,
     player.repeatMode,
     settings.autoTextColor,
     settings.autoControlColor,
@@ -267,6 +273,13 @@ export function useMiniWindowSync() {
         if (typeof cmd.autoLyricControlColor === 'string') patch.autoLyricControlColor = cmd.autoLyricControlColor
         setAppSettings(patch)
       } else if (cmd.type === 'volume') player.setVolume(cmd.value)
+      /*
+       * v1.4.18-pre3（C）：歌词窗的静音按钮。
+       *
+       * 用 setIsMuted 而不是把 volume 设 0：取消静音时要能回到原音量，
+       * 设 0 就把它丢了。
+       */
+      else if (cmd.type === 'toggle-mute') player.setIsMuted(!player.isMuted)
       else if (cmd.type === 'seek') setProgress(cmd.value)
       else if (cmd.type === 'cycle-repeat-mode') {
         // 桌面歌词窗播放顺序按钮：none → all → one → shuffle → none（v1.3.2）

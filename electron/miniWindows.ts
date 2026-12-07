@@ -75,6 +75,14 @@ export interface MiniPlayerState {
   /** v1.4.16-pre5：正在匹配歌词（与播放页 loading 态对应，显示「匹配歌词中…」） */
   lyricLoading?: boolean
   /**
+   * v1.4.18-pre3（G）：长句处理策略。
+   *
+   * auto  = 现在的三档规则（放得下居中 / 单语折两行 / 双语或太长则滚一次）
+   * oneline = 永远单行，横向滚一次
+   * wrap  = 永远折行（最多两行，超出裁切），不滚动
+   */
+  lyricLineMode?: 'auto' | 'oneline' | 'wrap'
+  /**
    * v1.4.17：桌面歌词窗背景不透明度 0–100（无级）。
    *
    * 0 = 全透明，只剩文字与图标浮在桌面上；100 = 完全实心。
@@ -99,6 +107,9 @@ export type MiniCommand =
   // v1.4.18-pre2（B/D）：锁定穿透、切换置顶层级
   | { type: 'toggle-lock' }
   | { type: 'cycle-layer' }
+  // v1.4.18-pre3（C/F）：静音、滚轮缩放到指定尺寸
+  | { type: 'toggle-mute' }
+  | { type: 'zoom'; scale: number }
 
 const defaultState: MiniPlayerState = {
   hasTrack: false,
@@ -321,6 +332,29 @@ function handleCommand(cmd: MiniCommand) {
       applyClickThrough()
       break
     }
+    case 'toggle-mute': {
+      // 直接转发给主窗口执行（播放器状态在渲染层），回流后歌词窗图标自然更新
+      sendMainCommand({ type: 'toggle-mute' } as unknown as MiniCommand)
+      break
+    }
+    case 'zoom': {
+      /*
+       * v1.4.18-pre3（F）：滚轮缩放。
+       *
+       * 只改窗口尺寸、不改字号——字号是用户的外观设置，缩放窗只是给它更多空间。
+       * 宽高按比例走，保持 660:196 的原始比例，否则歌词区会被拉扁。
+       */
+      if (!lyricWindow || lyricWindow.isDestroyed()) break
+      const b = lyricWindow.getBounds()
+      const base = 660
+      const ratio = 196 / 660
+      const scale = Math.min(1.8, Math.max(0.6, Number(cmd.scale) || 1))
+      const w = Math.round(base * scale)
+      const h = Math.round(w * ratio)
+      lyricWindow.setBounds({ x: b.x, y: b.y, width: w, height: h }, false)
+      rememberLyricBounds({ x: b.x, y: b.y, width: w, height: h }, lyricLayer)
+      break
+    }
     case 'cycle-layer': {
       // v1.4.18-pre2（D）：always ⇄ normal 两档循环
       lyricLayer = lyricLayer === 'always' ? 'normal' : 'always'
@@ -493,6 +527,16 @@ function getLyricHtml() {
   .vol { display: flex; align-items: center; gap: 5px; color: var(--lyric-color); opacity: .72; }
   .vol svg { width: 14px; height: 14px; flex: none; }
   .vol input { width: 78px; accent-color: var(--ctrl-color); cursor: pointer; }
+  /* v1.4.18-pre3（C）：静音按钮。此前 isMuted 已下发但界面没有入口。 */
+  .mute {
+    width: 20px; height: 20px; border-radius: 50%; border: none; padding: 0;
+    background: transparent; color: var(--lyric-color); opacity: .8;
+    cursor: pointer; display: grid; place-items: center; flex: none;
+    transition: opacity .16s, background .16s;
+  }
+  .mute:hover { opacity: 1; background: rgba(255,255,255,.14); }
+  .mute.on { color: var(--ctrl-color); opacity: 1; }
+  .mute.muted { color: #ff5b5b; opacity: 1; }
   /* 外观设置面板 */
   #appearPanel {
     display: none; position: absolute; left: 50%; transform: translateX(-50%); top: 4px;
@@ -553,7 +597,7 @@ function getLyricHtml() {
         <button class="btn off" id="repeat" title="播放顺序：顺序播放"><svg id="repeatIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span id="repeatBadge" style="display:none">1</span></button>
         <button class="btn" id="openPlayer" title="打开播放器"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
         <span class="vol">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <button class="mute" id="muteBtn" title="静音"><svg id="muteIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
           <input type="range" id="volume" min="0" max="100" value="80" />
         </span>
       </div>
@@ -584,7 +628,7 @@ function getLyricHtml() {
         btn.title = layerMode === 'always' ? '置顶层级：始终置顶（点击改为不压全屏）' : '置顶层级：不压全屏（点击改为始终置顶）'
       }
     })
-    let state = { hasTrack:false, title:'', artist:'', coverUrl:'', isPlaying:false, volume:80, isMuted:false, progress:0, duration:0, lyricLines:[], synced:false, theme:'dark', lyricTextColor:'#ffffff', lyricControlColor:'#ff375f', lyricFontSize:30, lyricFontWeight:820, lyricFontFamily:'system-ui', lyricBgOpacity:52, repeatMode:'none', autoTextColor:false, autoControlColor:false, autoLyricTextColor:'', autoLyricControlColor:'', noLyric:false }
+    let state = { hasTrack:false, title:'', artist:'', coverUrl:'', isPlaying:false, volume:80, isMuted:false, progress:0, duration:0, lyricLines:[], synced:false, theme:'dark', lyricTextColor:'#ffffff', lyricControlColor:'#ff375f', lyricFontSize:30, lyricFontWeight:820, lyricFontFamily:'system-ui', lyricBgOpacity:52, lyricLineMode:'auto', repeatMode:'none', autoTextColor:false, autoControlColor:false, autoLyricTextColor:'', autoLyricControlColor:'', noLyric:false }
     const $ = (id) => document.getElementById(id)
     const volInput = $('volume')
     let lyricTimer = null
@@ -676,11 +720,22 @@ function getLyricHtml() {
       return ruler.getBoundingClientRect().width
     }
 
-    /** 由真实宽度与可用宽度决定布局，并算出滚动参数 */
-    function planLayoutByWidth(width, availableWidth, hasSub, lineSeconds) {
+    /**
+     * 由真实宽度与可用宽度决定布局，并算出滚动参数。
+     *
+     * v1.4.18-pre3（G）：多一个 mode 参数，把「长句怎么处理」变成用户可选项。
+     * 默认仍是 auto（v1.4.16-pre5 定下的三档规则），不传就完全等价于旧行为。
+     */
+    function planLayoutByWidth(width, availableWidth, hasSub, lineSeconds, mode) {
+      const policy = mode === 'oneline' || mode === 'wrap' ? mode : 'auto'
       if (width <= availableWidth) return { mode: 'plain', distance: 0, ms: 0 }
-      // 非双语时允许折成两行；双语时副行已占一行，主行必须保持单行
-      if (!hasSub && width <= availableWidth * 2) return { mode: 'wrap', distance: 0, ms: 0 }
+      // 强制折行：不做滚动，交给 CSS 折成两行后裁切
+      if (policy === 'wrap') return { mode: 'wrap', distance: 0, ms: 0 }
+      // 强制单行滚动：跳过折行判定，直接算滚动
+      if (policy !== 'oneline') {
+        // 非双语时允许折成两行；双语时副行已占一行，主行必须保持单行
+        if (!hasSub && width <= availableWidth * 2) return { mode: 'wrap', distance: 0, ms: 0 }
+      }
       const distance = Math.max(0, Math.round(width - availableWidth))
       let ms = (distance / SCROLL_PX_PER_SEC) * 1000
       if (lineSeconds > 0) ms = Math.min(ms, lineSeconds * 1000 * 0.8)
@@ -729,7 +784,7 @@ function getLyricHtml() {
     function decidePlan(el, text, hasSub, lineSeconds) {
       const avail = el.parentElement ? el.parentElement.clientWidth : 0
       const width = measureNowrapWidth(el, text)
-      return planLayoutByWidth(width, avail || 1, hasSub, lineSeconds)
+      return planLayoutByWidth(width, avail || 1, hasSub, lineSeconds, state.lyricLineMode)
     }
 
     function applyPlan(el, plan) {
@@ -837,7 +892,7 @@ function getLyricHtml() {
        * 字号/字体变化也必须重算：同一个字串在 30px 放得下、45px 就放不下，
        * 沿用旧判定会让「调大字号后歌词被裁掉」。
        */
-      const styleKey = (Number(state.lyricFontSize) || 30) + '|' + (state.lyricFontFamily || '')
+      const styleKey = (Number(state.lyricFontSize) || 30) + '|' + (state.lyricFontFamily || '') + '|' + (state.lyricLineMode || 'auto')
       const styleChanged = currentPlan && currentPlan.styleKey !== styleKey
       if (changed || !currentPlan || currentPlanIdx !== idx || subChanged || styleChanged) {
         currentPlan = decidePlan(line, text || '♪', Boolean(sub), lineDuration(idx))
@@ -952,10 +1007,30 @@ function getLyricHtml() {
       $('play').title = state.isPlaying ? '暂停' : '播放'
       $('play').disabled = $('prev').disabled = $('next').disabled = !state.hasTrack
       if (volInput.value !== String(state.volume)) volInput.value = state.volume
+      renderMute()
       renderProgress()
       renderRepeatBtn()
       renderLyric()
       tryFillFonts()  // v1.3.9-beta7 移到歌词渲染之后：解耦，字体问题不再拖垮歌词
+    }
+
+    /*
+     * v1.4.18-pre3（C）：静音按钮。
+     *
+     * isMuted 从 v1.3 起就在 state 里下发，但界面上一直没有入口——
+     * 只能去主窗口点。这里补上，图标随「静音 / 音量大小」变化。
+     */
+    const SVG_VOL_HIGH = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'
+    const SVG_VOL_LOW = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>'
+    const SVG_VOL_MUTE = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/>'
+    function renderMute() {
+      const icon = $('muteIcon')
+      const btn = $('muteBtn')
+      if (!icon || !btn) return
+      const muted = Boolean(state.isMuted) || Number(state.volume) === 0
+      icon.innerHTML = muted ? SVG_VOL_MUTE : (Number(state.volume) >= 50 ? SVG_VOL_HIGH : SVG_VOL_LOW)
+      btn.classList.toggle('muted', muted)
+      btn.title = muted ? '取消静音' : '静音'
     }
 
     // 播放顺序按钮：四态循环切换 none → all → one → shuffle → none（v1.3.2 / v1.3.4 换 lucide 风格 SVG 跟随主题色）
@@ -1011,8 +1086,32 @@ function getLyricHtml() {
     $('repeat').onclick = () => sendCommand({ type: 'cycle-repeat-mode' })
     $('openPlayer').onclick = () => sendCommand({ type: 'show-player' })
     $('lockBtn').onclick = () => sendCommand({ type: 'toggle-lock' })
+    /*
+     * v1.4.18-pre3（F）：Ctrl + 滚轮缩放整窗。
+     *
+     * 不加 Ctrl 会与「滚动歌词」抢手感，且普通滚轮在窗上本来没用途。
+     * 节流 120ms：一次滚动会连发很多 wheel 事件，逐个发命令会把主进程刷爆。
+     */
+    let zoomScale = 1
+    let zoomTimer = null
+    document.querySelector('.wrap').addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      zoomScale = Math.min(1.8, Math.max(0.6, zoomScale + (e.deltaY < 0 ? 0.06 : -0.06)))
+      if (zoomTimer) clearTimeout(zoomTimer)
+      zoomTimer = setTimeout(() => { sendCommand({ type: 'zoom', scale: zoomScale }) }, 120)
+    }, { passive: false })
     $('layerBtn').onclick = () => sendCommand({ type: 'cycle-layer' })
     volInput.addEventListener('input', () => sendCommand({ type: 'volume', value: Number(volInput.value) }))
+    /*
+     * 静音：本地先乐观切换图标（等回流再确认），并让主窗口去改真正的静音态。
+     * 音量不归零——取消静音时要回到原音量，把 volume 设 0 会丢掉这个值。
+     */
+    $('muteBtn').onclick = () => {
+      state.isMuted = !state.isMuted
+      renderMute()
+      sendCommand({ type: 'toggle-mute' })
+    }
 
     // ===== v1.3.6 外观设置小面板 =====
     const apPanel = $('appearPanel')
@@ -1496,6 +1595,8 @@ export function registerMiniWindowHandlers(opts: { getMainWindow: () => BrowserW
       lyricFontFamily: typeof state.lyricFontFamily === 'string' && state.lyricFontFamily ? state.lyricFontFamily : miniState.lyricFontFamily,
       // v1.4.17 背景不透明度：0 是合法值（全透明），不能用 truthy 判断
       lyricBgOpacity: Number.isFinite(state.lyricBgOpacity) ? Number(state.lyricBgOpacity) : miniState.lyricBgOpacity,
+      // v1.4.18-pre3（G）：长句策略，非法值一律回落到 auto
+      lyricLineMode: (state.lyricLineMode === 'oneline' || state.lyricLineMode === 'wrap') ? state.lyricLineMode : (state.lyricLineMode === 'auto' ? 'auto' : miniState.lyricLineMode),
     repeatMode: (state.repeatMode === 'none' || state.repeatMode === 'all' || state.repeatMode === 'one' || state.repeatMode === 'shuffle') ? state.repeatMode : miniState.repeatMode,
       autoTextColor: Boolean(state.autoTextColor),
       autoControlColor: Boolean(state.autoControlColor),
