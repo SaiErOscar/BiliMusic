@@ -93,9 +93,11 @@ describe('1.4.19 规划行存在且范围与用户决定一致', () => {
   it('三件事都写进去了', () => {
     const row = roadmap.split('\n').find((l) => l.startsWith('| 1.4.19 |'))
     expect(row, '1.4.19 行缺失').toBeTruthy()
-    expect(row!).toContain('ROADMAP 失真修正')
+    // 只校验三件事的实质内容，不锁死措辞：转正时该行会被改写成交付摘要，
+    // 「修正 ROADMAP 失真」与「ROADMAP 失真修正」是同一件事。
+    expect(row!).toMatch(/ROADMAP 失真|失真修正/)
     expect(row!).toContain('拆分')
-    expect(row!).toContain('锁定兜底')
+    expect(row!).toMatch(/锁定兜底|锁定补/)
     expect(row!).toContain('可观测性')
   })
 
