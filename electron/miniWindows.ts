@@ -1286,6 +1286,32 @@ function applyClickThrough(): void {
   }
 }
 
+/** v1.4.19-pre3：当前是否处于锁定穿透态（供托盘与主窗口查询） */
+export function isLyricLocked(): boolean {
+  return lyricLocked
+}
+
+/**
+ * v1.4.19-pre3：强制解锁。
+ *
+ * 穿透锁死的最后一道出口：托盘菜单直接调它。
+ * 即使光标轮询、失焦解除都失效，用户也能从这里把锁解开，
+ * 不必去任务管理器杀进程。
+ */
+export function unlockLyricWindow(): void {
+  if (!lyricLocked) return
+  lyricLocked = false
+  hoverFailStreak = 0
+  applyClickThrough()
+  // 解锁后把窗拉到前台，让用户立刻看到「它回来了」
+  if (lyricWindow && !lyricWindow.isDestroyed()) {
+    try {
+      lyricWindow.setAlwaysOnTop(true, 'screen-saver')
+      lyricWindow.showInactive()
+    } catch { /* 忽略 */ }
+  }
+}
+
 /**
  * v1.4.18-pre2（D）：把层级落到窗口上。
  *
@@ -1319,6 +1345,16 @@ function applyLayer(): void {
  */
 let hoverTimer: ReturnType<typeof setInterval> | null = null
 let hoveringWindow = false
+/*
+ * v1.4.19-pre3：轮询失败计数。
+ *
+ * 原实现的 catch 只是「跳过这一拍」，但若轮询持续失败（取光标抛错、
+ * 窗口句柄异常等），穿透就一直开着——用户点不动、也解锁不了，
+ * 只能去任务管理器杀进程。这条兜底：连续失败到阈值就自动解锁，
+ * 把「打不开」降级成「锁被解开了」，后者是可用状态。
+ */
+let hoverFailStreak = 0
+const HOVER_FAIL_UNLOCK = 10 // 约 1.6 秒（160ms × 10）
 
 function startHoverWatch(): void {
   if (hoverTimer) return
@@ -1347,8 +1383,27 @@ function startHoverWatch(): void {
         lyricWindow.setIgnoreMouseEvents(true, { forward: true })
         lyricWindow.webContents.send('mini:lock-hover', { hovering: false })
       }
+      // 这一拍成功：清掉失败计数
+      hoverFailStreak = 0
     } catch {
-      /* 读光标失败就跳过这一拍 */
+      /*
+       * v1.4.19-pre3：连续失败到阈值就自动解锁。
+       *
+       * 不这么做的话，一旦取光标持续抛错，穿透会一直开着，
+       * 用户既点不到窗、也点不到解锁按钮——把自己锁在门外。
+       */
+      hoverFailStreak += 1
+      if (hoverFailStreak >= HOVER_FAIL_UNLOCK) {
+        hoverFailStreak = 0
+        lyricLocked = false
+        try {
+          lyricWindow.setIgnoreMouseEvents(false)
+          lyricWindow.webContents.send('mini:lock', { locked: false })
+        } catch {
+          /* 窗口可能已经没了，忽略 */
+        }
+        console.warn('[lyric] 穿透轮询连续失败，已自动解锁以免锁死')
+      }
     }
   }, 160)
 }
@@ -1523,6 +1578,8 @@ function notifyLyricVisible() {
     visible: isLyricVisible(),
     intent: lyricIntent,
     suppressed: isLyricSuppressed(),
+    // v1.4.19-pre3：锁定态一并下发，托盘据此显示解锁入口
+    locked: lyricLocked,
   })
 }
 
@@ -1623,6 +1680,7 @@ export function registerMiniWindowHandlers(opts: { getMainWindow: () => BrowserW
     visible: isLyricVisible(),
     intent: lyricIntent,
     suppressed: isLyricSuppressed(),
+    locked: lyricLocked,
   }))
 
   // 主窗口显式打开/关闭桌面歌词（同时修改用户意图）

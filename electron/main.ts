@@ -6,7 +6,7 @@ import { registerBiliApiHandlers, killAllChildren } from './biliApi'
 import { registerLyricsApiHandlers } from './lyricsApi'
 import { initUpdates, getActiveRendererRoot } from './updater'
 import { registerWebdavHandlers } from './webdav'
-import { registerMiniWindowHandlers, onMainWindowActivityChanged, destroyLyricWindow, isLyricVisible, toggleLyricWindow } from './miniWindows'
+import { registerMiniWindowHandlers, onMainWindowActivityChanged, destroyLyricWindow, isLyricVisible, toggleLyricWindow, unlockLyricWindow, isLyricLocked } from './miniWindows'
 import { registerSystemFontsHandlers } from './systemFonts'
 import { registerColorPickerHandlers } from './colorPicker'
 import { registerBackupHandlers } from './backup'
@@ -141,7 +141,8 @@ let isQuitting = false
 let quitCleaned = false
 let forceExitTimer: ReturnType<typeof setTimeout> | null = null
 
-type TrayCommand = 'toggle-play' | 'next' | 'prev' | 'show-window' | 'quit' | 'toggle-lyric'
+// v1.4.19-pre3：新增 unlock-lyric（锁定穿透的托盘出口）
+type TrayCommand = 'toggle-play' | 'next' | 'prev' | 'show-window' | 'quit' | 'toggle-lyric' | 'unlock-lyric'
 
 interface TrayPlayerState {
   hasTrack: boolean
@@ -153,6 +154,8 @@ interface TrayPlayerState {
   theme: 'light' | 'dark'
   /** 桌面歌词窗当前是否实际可见（驱动托盘按钮文案/高亮） */
   lyricVisible: boolean
+  /** v1.4.19-pre3：歌词窗是否处于锁定穿透态 */
+  lyricLocked: boolean
 }
 
 let trayPlayerState: TrayPlayerState = {
@@ -164,6 +167,7 @@ let trayPlayerState: TrayPlayerState = {
   queueLength: 0,
   theme: 'dark',
   lyricVisible: false,
+  lyricLocked: false,
 }
 
 // 应用图标：dev 时从 electron 源目录加载，打包后从 dist-electron 同级加载（由 copy 脚本随构建复制）
@@ -505,13 +509,15 @@ function getTrayHtml() {
     <div class="actions">
       <button class="row" id="show"><span>显示 BiliMusic</span><span class="count" id="queue">0 首</span></button>
       <button class="row" id="lyric"><span id="lyricLabel">打开桌面歌词</span><span class="count" id="lyricState">已关闭</span></button>
+      <!-- v1.4.19-pre3：锁定穿透后如果光标轮询失效，这是最后的出口 -->
+      <button class="row" id="unlock" style="display:none"><span>解锁桌面歌词</span><span class="count">已锁定</span></button>
       <button class="row danger" id="quit"><span>退出应用</span><span>⌘Q</span></button>
     </div>
   </div>
   <script>
     const { onState, getState, sendCommand } = window.trayAPI
     const $ = (id) => document.getElementById(id)
-    let state = { hasTrack: false, title: '未在播放', artist: '搜索并播放音乐', coverUrl: '', isPlaying: false, queueLength: 0, theme: 'dark', lyricVisible: false }
+    let state = { hasTrack: false, title: '未在播放', artist: '搜索并播放音乐', coverUrl: '', isPlaying: false, queueLength: 0, theme: 'dark', lyricVisible: false, lyricLocked: false }
     function render(next) {
       state = next || state
       document.body.classList.toggle('light', (state.theme || 'dark') === 'light')
@@ -522,6 +528,9 @@ function getTrayHtml() {
       $('play').textContent = state.isPlaying ? '⏸' : '▶'
       $('queue').textContent = (state.queueLength || 0) + ' 首'
       $('lyricLabel').textContent = state.lyricVisible ? '关闭桌面歌词' : '打开桌面歌词'
+      // v1.4.19-pre3：锁定态才显示解锁入口
+      const unlockBtn = $('unlock')
+      if (unlockBtn) unlockBtn.style.display = state.lyricLocked ? 'flex' : 'none'
       $('lyricState').textContent = state.lyricVisible ? '显示中' : '已关闭'
       $('lyric').classList.toggle('is-active', Boolean(state.lyricVisible))
       $('prev').disabled = $('play').disabled = $('next').disabled = !state.hasTrack
@@ -542,6 +551,8 @@ function getTrayHtml() {
     $('next').onclick = () => sendCommand('next')
     $('show').onclick = () => sendCommand('show-window')
     $('lyric').onclick = () => sendCommand('toggle-lyric')
+    // v1.4.19-pre3：锁定穿透的托盘出口
+    $('unlock').onclick = () => sendCommand('unlock-lyric')
     $('quit').onclick = () => sendCommand('quit')
   </script>
 </body>
@@ -658,6 +669,17 @@ function sendTrayCommand(command: TrayCommand) {
     trayWindow?.hide()
     return
   }
+  /*
+   * v1.4.19-pre3：托盘解锁。
+   *
+   * 这是穿透锁死的最后一道出口——即使光标轮询、失焦解除都失效，
+   * 用户还能从托盘把锁解开，不必去任务管理器杀进程。
+   */
+  if (command === 'unlock-lyric') {
+    unlockLyricWindow()
+    trayWindow?.hide()
+    return
+  }
   if (command === 'show-window') {
     showMainWindow()
     trayWindow?.hide()
@@ -746,7 +768,17 @@ function createWindow() {
   // v1.3.1：主窗口焦点/显隐变化 → 重新计算桌面歌词可见性
   // （主窗口不在焦点即视为不在播放页，可正常显示桌面歌词）
   const notifyLyricActivity = () => onMainWindowActivityChanged()
-  mainWindow.on('focus', notifyLyricActivity)
+  mainWindow.on('focus', () => {
+    notifyLyricActivity()
+    /*
+     * v1.4.19-pre3：主窗口获得焦点时自动解锁。
+     *
+     * 用户切回主窗口，说明他要操作应用了；此时歌词窗若还锁着穿透，
+     * 光标轮询一旦失效就会锁死。这条与托盘解锁互为兜底——
+     * 两条独立路径都失效的概率远低于单条。
+     */
+    if (isLyricLocked()) unlockLyricWindow()
+  })
   mainWindow.on('blur', notifyLyricActivity)
   mainWindow.on('show', notifyLyricActivity)
   mainWindow.on('hide', notifyLyricActivity)
@@ -803,6 +835,7 @@ ipcMain.on('tray:player-state', (_event, state: TrayPlayerState) => {
     theme: state?.theme === 'light' ? 'light' : 'dark',
     // lyricVisible 由主进程回调维护，不信任渲染层推送
     lyricVisible: trayPlayerState.lyricVisible,
+    lyricLocked: trayPlayerState.lyricLocked,
   }
   updateTrayState()
 })
@@ -887,7 +920,7 @@ app.whenReady().then(() => {
     onLyricVisibleChange: () => {
       const visible = isLyricVisible()
       if (trayPlayerState.lyricVisible === visible) return
-      trayPlayerState = { ...trayPlayerState, lyricVisible: visible }
+      trayPlayerState = { ...trayPlayerState, lyricVisible: visible, lyricLocked: isLyricLocked() }
       trayWindow?.webContents.send('tray:state', trayPlayerState)
     },
   })

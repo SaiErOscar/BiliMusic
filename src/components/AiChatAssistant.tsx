@@ -911,12 +911,28 @@ function AiChatBody() {
 
       {settings.aiAgentMode && agentState.steps.length > 0 && (
         <div className="ai-chat__agent">
-          <span className="ai-chat__agent-title">Agent 步骤</span>
+          <span className="ai-chat__agent-title">
+            Agent 步骤（{agentState.steps.length}）
+          </span>
+          {/*
+            v1.4.19-pre3：此前只显示工具名与结果，看不出它到底传了什么参数、
+            为什么要调这个。数据（args / why）一直都在 AgentStep 里，只是没渲染。
+            现在每步可展开看参数与理由——「它做了什么」当场可见，
+            而不是等导出日志再回头查。
+          */}
           <ul>
             {agentState.steps.map((st, i) => (
               <li key={i} className={st.ok ? 'ok' : 'fail'}>
+                <span className="ai-chat__agent-round">{st.round}</span>
                 <span className="ai-chat__agent-tool">{st.tool}</span>
                 <span className="ai-chat__agent-msg">{st.message}</span>
+                {st.why && <span className="ai-chat__agent-why">{st.why}</span>}
+                {st.args && Object.keys(st.args).length > 0 && (
+                  <details className="ai-chat__agent-args">
+                    <summary>参数</summary>
+                    <pre>{JSON.stringify(st.args, null, 2)}</pre>
+                  </details>
+                )}
               </li>
             ))}
           </ul>
