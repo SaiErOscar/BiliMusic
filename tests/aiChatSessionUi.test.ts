@@ -371,10 +371,20 @@ describe('多步会话 · 选项渲染与状态收尾', () => {
 
   it('多步状态在 UI 层用 useState 持有，不写回服务层', () => {
     expect(chatSrc).toContain('const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)')
-    // 服务层是纯函数：这里只调用，不往里存状态
-    expect(chatSrc).toContain('nextPendingAction(')
-    expect(chatSrc).toContain('mergeAnswer(')
-    expect(chatSrc).toContain('isPendingReady(')
+    /*
+     * v1.4.19-pre2：这三个调用随纯逻辑一起迁到了 assistantActionFlow.ts。
+     * 断言的**意图**不变（服务层是纯函数、UI 只调用不存状态），
+     * 但校验对象要跟着迁移——否则测的是「某个文件里有没有这个字符串」，
+     * 而不是「这个约束还成不成立」。
+     */
+    const flowSrc = read('../src/components/assistantActionFlow.ts')
+    expect(flowSrc).toContain('nextPendingAction(')
+    expect(flowSrc).toContain('mergeAnswer(')
+    expect(flowSrc).toContain('isPendingReady(')
+    // 纯逻辑模块不得引入 React（它是可单测的根因）
+    expect(flowSrc).not.toMatch(/from 'react'/)
+    // 组件侧仍通过 re-export 拿到这些函数，外部 import 路径不变
+    expect(chatSrc).toContain("from '@/components/assistantActionFlow'")
   })
 })
 
