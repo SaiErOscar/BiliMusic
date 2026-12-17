@@ -28,6 +28,9 @@ import {
 import { ActionButton, MusicHero, MusicPageShell } from '@/components/AppleMusicPage'
 import HelpModal from '@/components/HelpModal'
 import BackupModal from '@/components/BackupModal'
+import AboutProjectModal from '@/components/AboutProjectModal'
+import OnboardingModal from '@/components/OnboardingModal'
+import { McpAccessGroup, StartupGuideGroup } from '@/components/SettingsExtraSections'
 import FontSelect from '@/components/FontSelect'
 import ColorField from '@/components/ColorField'
 import AiPlaylistPanel from '@/components/AiPlaylistPanel'
@@ -350,6 +353,10 @@ export default function Settings() {
   const [cacheMsg, setCacheMsg] = useState('')
   const [showHelp, setShowHelp] = useState(false)
   const [showBackup, setShowBackup] = useState(false)
+  // v1.4.20：关于项目 / 新手引导两个弹窗
+  const [showAboutProject, setShowAboutProject] = useState(false)
+  const [showOnboarding, setShowOnboarding] = useState(false)
+
   // 鸿蒙端不提供更新能力，仅展示版本号
   const isHarmonyOS = platform.runtime?.platform === 'openharmony'
 
@@ -987,6 +994,8 @@ export default function Settings() {
 
 
         
+          <McpAccessGroup />
+
           {!isNativeApp() && (
             <SettingsGroup title="桌面歌词" icon={<AlignLeft size={20} />}>
               <SettingsRow label="歌词文字颜色" description="桌面歌词的文字颜色（自动：从视频封面提主色）">
@@ -1107,6 +1116,8 @@ export default function Settings() {
         </div>
 
           {/* 账号与关于横跨整行（.settings-span → grid-column: 1 / -1），保持两栏通栏布局 */}
+          <StartupGuideGroup onShowOnboarding={() => setShowOnboarding(true)} />
+
           <SettingsGroup title="账号" icon={<UserRound size={20} />} className="settings-span">
             <div className="settings-account">
               <div className="settings-account__avatar">
@@ -1150,7 +1161,7 @@ export default function Settings() {
                   备份数据
                 </button>
               )}
-              <button type="button" onClick={() => platform.shell?.openExternal?.('https://github.com/SaiErOscar/BiliMusic')}>
+              <button type="button" onClick={() => setShowAboutProject(true)}>
                 <Github size={14} />
                 关于项目
               </button>
@@ -1451,6 +1462,8 @@ export default function Settings() {
 </MusicPageShell>
     {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
     {showBackup && <BackupModal onClose={() => setShowBackup(false)} webdavConfigured={davConfigured} />}
+    {showAboutProject && <AboutProjectModal onClose={() => setShowAboutProject(false)} />}
+    {showOnboarding && <OnboardingModal onClose={() => setShowOnboarding(false)} />}
     </>
   )
 }

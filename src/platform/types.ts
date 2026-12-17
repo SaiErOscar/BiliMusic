@@ -324,6 +324,44 @@ export interface PlatformMediaKeys {
   onCommand: (cb: (command: 'toggle-play' | 'next' | 'prev' | 'stop') => void) => () => void
 }
 
+/** v1.4.20 外部 Agent 接入（MCP 本地服务，桌面端专属） */
+export interface PlatformMcpToolSchema {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+export interface PlatformMcpStatus {
+  running: boolean
+  port: number
+  toolCount: number
+  endpointFile: string
+  error?: string
+}
+
+export interface PlatformMcpClientConfig {
+  configJson: string
+  prompt: string
+  command: string
+  args: string[]
+  endpoint: string
+}
+
+export interface PlatformMcp {
+  configure: (enabled: boolean) => Promise<PlatformMcpStatus>
+  status: () => Promise<PlatformMcpStatus>
+  publishTools: (tools: PlatformMcpToolSchema[]) => Promise<{ ok: boolean; count: number }>
+  getConfig: () => Promise<PlatformMcpClientConfig>
+  respond: (payload: { id: string; ok: boolean; message: string; needsConfirm?: boolean; error?: string }) => void
+  onInvoke: (cb: (req: { id: string; tool: string; args: Record<string, unknown> }) => void) => () => void
+}
+
+/** v1.4.20 开机自启（Windows 计划任务；其他平台为系统登录项） */
+export interface PlatformAutoStart {
+  get: () => Promise<{ enabled: boolean; taskName: string }>
+  set: (enabled: boolean) => Promise<{ ok: boolean; enabled: boolean; error?: string }>
+}
+
 export interface Platform {
   download?: PlatformDownload
   auth?: PlatformAuth
@@ -356,4 +394,8 @@ export interface Platform {
   workbuddy?: PlatformWorkBuddy
   /** v1.4.13-pre14 原生确认框（dialog.showMessageBox），非桌面端缺失即降级 window.confirm */
   nativeDialog?: PlatformNativeDialog
+  /** v1.4.20 外部 Agent 接入（MCP 本地服务） */
+  mcp?: PlatformMcp
+  /** v1.4.20 开机自启（计划任务） */
+  autoStart?: PlatformAutoStart
 }

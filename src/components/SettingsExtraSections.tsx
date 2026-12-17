@@ -1,0 +1,135 @@
+/**
+ * v1.4.20：设置页的「MCP 接入」与「启动与引导」两个板块。
+ *
+ * 从 Settings.tsx 抽出来，避免主文件涨回 72KB 体积守卫线以上；
+ * 两个板块都是自带状态的小组件（MCP 状态 / 发现配置、开机自启是否已注册）。
+ */
+import { useEffect, useRef, useState } from 'react'
+import { Plug, Power, Copy, Check, BookOpen } from 'lucide-react'
+import { platform } from '@/platform'
+import { useAppSettings } from '@/hooks/useAppSettings'
+import { SettingsGroup, SettingsRow, ToggleSwitch } from '@/pages/settingsControls'
+
+export function McpAccessGroup() {
+  const { settings, setAppSettings } = useAppSettings()
+  const [mcpStatus, setMcpStatus] = useState<{ running: boolean; port: number; toolCount: number; endpointFile: string; error?: string } | null>(null)
+  const [mcpConfig, setMcpConfig] = useState<{ configJson: string; prompt: string } | null>(null)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  // 快速连点开关时，用请求序号丢弃陈旧响应（否则旧 ON 的失败回滚会把最后一次 ON 关掉）
+  const mcpReqSeq = useRef(0)
+
+  useEffect(() => {
+    platform.mcp?.status().then((s) => setMcpStatus(s)).catch(() => {})
+    platform.mcp?.getConfig().then((c) => setMcpConfig(c)).catch(() => {})
+  }, [])
+
+  if (!platform.mcp) return null
+
+  const copyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedKey(key)
+      setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1800)
+    } catch {
+      setCopiedKey('error')
+    }
+  }
+  const toggleMcp = async () => {
+    const next = !settings.mcpEnabled
+    const seq = ++mcpReqSeq.current
+    setAppSettings({ mcpEnabled: next })
+    try {
+      const st = await platform.mcp?.configure(next)
+      if (seq !== mcpReqSeq.current) return // 已有更新的开关操作，忽略本次结果
+      if (!st) return
+      if (next && !st.running) {
+        // 启动失败：回滚开关，避免设置显示「已开启」而服务实际未起
+        setAppSettings({ mcpEnabled: false })
+        setMcpStatus({ ...st, error: st.error || 'MCP 服务未能启动' })
+        return
+      }
+      setMcpStatus(st)
+    } catch (err) {
+      if (seq !== mcpReqSeq.current) return
+      setAppSettings({ mcpEnabled: false })
+      setMcpStatus({ running: false, port: 0, toolCount: 0, endpointFile: '', error: '启动 MCP 服务失败：' + (err instanceof Error ? err.message : String(err)) })
+    }
+  }
+
+  return (
+    <SettingsGroup title="MCP 接入" icon={<Plug size={20} />}>
+      <SettingsRow label="外部 Agent 接入" description="开启后，Codex / DSH / Claude Code / WorkBuddy 等外部 Agent 可通过 MCP 调用播放控制、歌单、下载、Wiki 等能力">
+        <ToggleSwitch checked={settings.mcpEnabled} onChange={toggleMcp} />
+      </SettingsRow>
+      <SettingsRow label="服务状态" description={mcpStatus?.error || (mcpStatus?.running ? `127.0.0.1:${mcpStatus.port} · ${mcpStatus.toolCount} 个工具 · 仅本机可访问` : '未开启（打开上方开关后启动）')}>
+        <span className={`mcp-status${mcpStatus?.running ? ' mcp-status--on' : ''}`}>{mcpStatus?.running ? '运行中' : '未开启'}</span>
+      </SettingsRow>
+      <SettingsRow label="一键接入提示词" description="复制后直接粘贴给桌面 Agent，由它完成 MCP 配置" stacked>
+        <div className="settings-actions">
+          <button type="button" onClick={() => mcpConfig && copyText('prompt', mcpConfig.prompt)}>
+            {copiedKey === 'prompt' ? <Check size={14} /> : <Copy size={14} />}
+            {copiedKey === 'prompt' ? '已复制' : '复制接入提示词'}
+          </button>
+          <button type="button" onClick={() => mcpConfig && copyText('config', mcpConfig.configJson)}>
+            {copiedKey === 'config' ? <Check size={14} /> : <Copy size={14} />}
+            {copiedKey === 'config' ? '已复制' : '复制手动配置'}
+          </button>
+        </div>
+      </SettingsRow>
+      {mcpConfig && (
+        <SettingsRow label="接入配置（手动）" description="粘贴到 Agent 的 mcpServers 配置里；需要环境变量 ELECTRON_RUN_AS_NODE=1 与 BILIMUSIC_MCP_ENDPOINT" stacked>
+          <pre className="mcp-config">{mcpConfig.configJson}</pre>
+        </SettingsRow>
+      )}
+      <SettingsRow label="允许需确认操作" description="删除歌单、导出 MV 等动作默认拒绝；打开后外部 Agent 才可执行">
+        <ToggleSwitch checked={settings.mcpAllowConfirm} onChange={() => setAppSettings({ mcpAllowConfirm: !settings.mcpAllowConfirm })} />
+      </SettingsRow>
+    </SettingsGroup>
+  )
+}
+
+export function StartupGuideGroup({ onShowOnboarding }: { onShowOnboarding: () => void }) {
+  const [autoStart, setAutoStart] = useState<boolean | null>(null)
+  const [autoErr, setAutoErr] = useState('')
+  const canAutoStart = !!platform.autoStart
+
+  useEffect(() => {
+    if (!platform.autoStart) return
+    platform.autoStart.get().then((r) => setAutoStart(r.enabled)).catch((err) => {
+      setAutoStart(false)
+      setAutoErr('读取开机自启状态失败：' + (err instanceof Error ? err.message : String(err)))
+    })
+  }, [])
+
+  const toggleAutoStart = async () => {
+    if (!platform.autoStart) return
+    try {
+      const r = await platform.autoStart.set(!autoStart)
+      if (r) {
+        setAutoStart(r.enabled)
+        setAutoErr(r.ok ? '' : (r.error || '设置开机自启失败'))
+      }
+    } catch (err) {
+      setAutoErr('设置开机自启失败：' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  // 注意：整个分组不能因为缺少 autoStart 能力而隐藏——「新手引导」在非 Electron 平台也必须能重开
+  return (
+    <SettingsGroup title="启动与引导" icon={<Power size={20} />} className="settings-span">
+      {canAutoStart && (
+        <SettingsRow label="开机自启" description={autoErr || '使用系统计划任务（Windows 计划任务 / Linux XDG 自启 / macOS 登录项）自动启动 BiliMusic'}>
+          {autoStart === null ? <span className="mcp-status">读取中…</span> : <ToggleSwitch checked={!!autoStart} onChange={toggleAutoStart} />}
+        </SettingsRow>
+      )}
+      <SettingsRow label="新手引导" description="简短介绍搜索、桌面歌词、AI 与 MCP 入口，随时可以重看">
+        <div className="settings-actions">
+          <button type="button" onClick={onShowOnboarding}>
+            <BookOpen size={14} />
+            重新查看新手引导
+          </button>
+        </div>
+      </SettingsRow>
+    </SettingsGroup>
+  )
+}

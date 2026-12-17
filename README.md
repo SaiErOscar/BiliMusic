@@ -1,6 +1,6 @@
 ![BiliMusic Logo](./src/assets/icon.png)
 
-![version](https://img.shields.io/badge/version-v1.4.19-2C2C2C?colorA=B03A2E&style=flat)
+![version](https://img.shields.io/badge/version-v1.4.20-2C2C2C?colorA=B03A2E&style=flat)
 ![electron](https://img.shields.io/badge/Electron-36-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 ![react](https://img.shields.io/badge/React-19-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 ![typescript](https://img.shields.io/badge/TypeScript-5.8-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
@@ -406,7 +406,7 @@ BiliMusic
 
 完整的版本规划与子版本进度见 [docs/ROADMAP.md](./docs/ROADMAP.md)。
 
-当前已交付至 v1.4.19（还债版：计划事实源修正、巨型文件拆分、歌词窗锁定兜底）。下一版规划见 ROADMAP。
+当前已交付至 v1.4.20（v1.4 收官：MCP 外部 Agent 接入、内置 Wiki、关于项目、计划任务开机自启、新手引导）。下一版规划见 ROADMAP。
 
 ## 免责声明
 

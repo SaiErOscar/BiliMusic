@@ -198,4 +198,25 @@ export const electronPlatform: Platform = {
         }
       : undefined
   },
+  /** v1.4.20：外部 Agent 接入（MCP 本地服务） */
+  get mcp() {
+    const a = api()
+    if (!a?.mcpConfigure || !a.mcpStatus || !a.mcpPublishTools || !a.mcpGetConfig || !a.mcpRespond || !a.onMcpInvoke) {
+      return undefined
+    }
+    return {
+      configure: a.mcpConfigure,
+      status: a.mcpStatus,
+      publishTools: a.mcpPublishTools,
+      getConfig: a.mcpGetConfig,
+      respond: a.mcpRespond,
+      onInvoke: a.onMcpInvoke,
+    }
+  },
+  /** v1.4.20：开机自启（Windows 计划任务） */
+  get autoStart() {
+    const a = api()
+    if (!a?.autoStartGet || !a.autoStartSet) return undefined
+    return { get: a.autoStartGet, set: a.autoStartSet }
+  },
 }

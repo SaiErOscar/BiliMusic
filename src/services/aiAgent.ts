@@ -45,7 +45,7 @@ export const AGENT_MAX_ROUNDS = 8
  * 这样做的另一个好处：将来往表里加新功能，Agent 自动就能用，不用再改一次白名单。
  */
 export const AGENT_ALLOWED_GROUPS = [
-  'playback', 'playlist', 'favorite', 'download', 'search', 'export', 'settings', 'system',
+  'playback', 'playlist', 'favorite', 'download', 'search', 'export', 'settings', 'system', 'wiki',
 ] as const
 
 /**

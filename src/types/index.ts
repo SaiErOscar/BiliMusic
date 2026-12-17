@@ -194,6 +194,16 @@ export interface AppSettings {
    */
   aiLogEnabled: boolean
   /**
+   * v1.4.20 外部 Agent 接入（MCP 服务，默认关闭）。
+   * 开启后主进程在 127.0.0.1 上启动一个带一次性 token 的 MCP 服务，
+   * 供 Codex / DSH / Claude Code 等外部 Agent 通过随包 stdio 代理调用。
+   */
+  mcpEnabled: boolean
+  /** v1.4.20 是否允许外部 Agent 执行 risk=confirm 的动作（默认关闭） */
+  mcpAllowConfirm: boolean
+  /** v1.4.20 是否已看过首次启动的新手引导（跳过也算） */
+  onboardingDone: boolean
+  /**
    * v1.4.15-pre1 均衡器：整组设置。
    *
    * 默认关闭，且关闭时**不接管**播放链路（与 audioVisualizer 同一口径）：

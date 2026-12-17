@@ -18,11 +18,24 @@ import { registerAiHandlers } from './ai'
 import { registerProfileHandlers } from './profile'
 import { registerWorkBuddyHandlers } from './workbuddy'
 import { registerMvExportHandlers, killMvExportChildren } from './mvExport'
+import { registerMcpHandlers, stopMcpServer } from './mcpServer'
+import { registerAutoStartHandlers } from './autostart'
 import { registerMediaKeysIpc, setMediaKeysFeatureSwitch, unregisterAllMediaKeys } from './mediaKeys'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const isHarmonyOS = (process.platform as string) === 'openharmony'
+
+// v1.4.20：单实例锁——MCP 发现文件在 userData 下是全局唯一路径。
+// 双实例会互相覆盖端口/token，后退出者还会误删另一实例的发现文件。
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    showMainWindow()
+  })
+}
 
 // 生产环境用自定义 app:// 协议加载渲染层：file:// 下 ESM(type=module) 脚本会被
 // Chromium 的 CORS 策略拦截（file:// 为不透明源）导致页面空白。自定义标准安全协议
@@ -865,6 +878,8 @@ ipcMain.handle('shell:open-external', (_event, url: string) => {
 })
 
 app.whenReady().then(() => {
+  // 未拿到单实例锁：本实例只负责把焦点交还现有实例，不再创建窗口/服务
+  if (!gotSingleInstanceLock) return
   // 生产环境注册 app:// 协议，映射到打包后的 dist 目录（asar 内 file:// 读取透明支持）
   if (!process.env.VITE_DEV_SERVER_URL) {
     protocol.handle('app', async (request) => {
@@ -908,6 +923,9 @@ app.whenReady().then(() => {
   registerProfileHandlers()
   // v1.4.13-pre4 WorkBuddy 国内/国际版（本地凭据 + 网页登录 + 模型列表 + chat）
   registerWorkBuddyHandlers()
+  // v1.4.20：外部 Agent 接入（MCP 本地服务，由渲染层开关控制）+ 开机自启（计划任务）
+  registerMcpHandlers({ getWindow: () => mainWindow })
+  registerAutoStartHandlers()
   // v1.4.13-pre3 主题化图标：渲染层切换主题后通知主进程换图
   ipcMain.handle('theme:apply-icon', (_e, themeId: string, mode: 'light' | 'dark') => {
     applyThemedIcons(String(themeId || 'default'), mode === 'dark' ? 'dark' : 'light')
@@ -959,6 +977,7 @@ app.on('before-quit', () => {
   console.log('[quit] before-quit：开始清理')
   isQuitting = true
   try {
+    stopMcpServer()
     destroyLyricWindow()
     if (trayWindow && !trayWindow.isDestroyed()) {
       trayWindow.destroy()

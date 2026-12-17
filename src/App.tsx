@@ -10,6 +10,8 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { AddToPlaylistProvider } from '@/contexts/AddToPlaylistContext'
 import LoginDialog from '@/components/LoginDialog'
 import GlobalShareSheet from '@/components/GlobalShareSheet'
+import { McpBridge } from '@/hooks/useMcpBridge'
+import { OnboardingGate } from '@/components/OnboardingModal'
 import StorageWarning from '@/components/StorageWarning'
 import MainLayout from '@/components/layout/MainLayout'
 import Discover from '@/pages/Discover'
@@ -76,6 +78,8 @@ export default function App() {
             <GlobalLoginDialog />
             <GlobalShareSheet />
             <StorageWarning />
+            <McpBridge />
+            <OnboardingGate />
           </AddToPlaylistProvider>
         </NowPlayingProvider>
       </PlayerProvider>

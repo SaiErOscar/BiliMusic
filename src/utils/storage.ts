@@ -130,6 +130,10 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
    * 属于开发排查用途，默认不写、开启需二次确认。
    */
   aiLogEnabled: false,
+  // v1.4.20 外部 Agent 接入与新手引导：全部默认关闭 / 未看过
+  mcpEnabled: false,
+  mcpAllowConfirm: false,
+  onboardingDone: false,
   // v1.4.15-pre1 均衡器默认关闭：关闭时不接管播放链路，升级用户听感零变化。
   equalizer: DEFAULT_EQUALIZER,
   // v1.4.15-pre2 淡入淡出切歌默认关闭：关闭即零延迟硬切，升级用户听感零变化。

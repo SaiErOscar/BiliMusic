@@ -51,6 +51,9 @@ platform/HarmonyOS/oh_modules
 /.video_agent/
 /.workbuddy-ai/
 
+# v1.4.20：根目录遗留过程文件统一归档到 archive/（不删除，仅不再散落根目录）
+/archive/
+
 # 工作区临时探针与分析产物（发版暂存排除项）
 /_mvharness.out.txt
 /_probe.py

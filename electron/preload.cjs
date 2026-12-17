@@ -229,6 +229,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('mediaKeys:command', listener)
     return () => ipcRenderer.removeListener('mediaKeys:command', listener)
   },
+  // v1.4.20 外部 Agent 接入（MCP 本地服务）+ 开机自启（Windows 计划任务）
+  mcpConfigure: (enabled) => ipcRenderer.invoke('mcp:configure', enabled),
+  mcpStatus: () => ipcRenderer.invoke('mcp:status'),
+  mcpPublishTools: (tools) => ipcRenderer.invoke('mcp:publish-tools', tools),
+  mcpGetConfig: () => ipcRenderer.invoke('mcp:get-config'),
+  mcpRespond: (payload) => ipcRenderer.send('mcp:respond', payload),
+  onMcpInvoke: (callback) => {
+    const listener = (_event, req) => callback(req)
+    ipcRenderer.on('mcp:invoke', listener)
+    return () => ipcRenderer.removeListener('mcp:invoke', listener)
+  },
+  autoStartGet: () => ipcRenderer.invoke('autostart:get'),
+  autoStartSet: (enabled) => ipcRenderer.invoke('autostart:set', enabled),
   platform: process.platform,
   persistentStorage,
   aiConfig,

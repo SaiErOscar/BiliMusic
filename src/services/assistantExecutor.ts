@@ -28,6 +28,7 @@ import { downloadTrack, searchVideo } from '@/services/api'
 import { cleanFilenameForDownload, cleanFilenamesForDownload } from '@/services/titleClean'
 import { exportTrackMv } from '@/services/mvExport'
 import { platform } from '@/platform'
+import { listWikiPages, getWikiPage, searchWiki } from '@/wiki'
 import { semverGt } from '@/utils/semver'
 import {
   DEFAULT_APP_SETTINGS,
@@ -642,6 +643,31 @@ const HANDLERS: Record<string, Handler> = {
     return failed.length
       ? ok(`已下载 ${done} 首，${failed.length} 首失败（${failed.slice(0, 3).join('、')}）。`)
       : ok(`歌单「${playlist.name}」的 ${done} 首已全部下载完成。`)
+  },
+
+  'wiki.list': async () => {
+    const pages = listWikiPages()
+    const lines = pages.map((p) => `- ${p.id} | ${p.title}：${p.summary}`)
+    return ok('内置 Wiki 页面（用 wiki.read 读取指定页）：\n' + lines.join('\n'))
+  },
+
+  'wiki.read': async ({ params }) => {
+    const pageId = typeof params.page === 'string' ? params.page.trim() : ''
+    if (!pageId) return fail('缺少 page 参数（页面 id，可先用 wiki.list 查看目录）。')
+    const page = getWikiPage(pageId)
+    if (!page) {
+      const ids = listWikiPages().map((p) => p.id).join('、')
+      return fail(`没有找到 Wiki 页面「${pageId}」。可用页面：${ids}。`)
+    }
+    return ok(`# ${page.title}\n\n${page.content}`)
+  },
+
+  'wiki.search': async ({ params }) => {
+    const query = typeof params.query === 'string' ? params.query.trim() : ''
+    if (!query) return fail('缺少 query 参数。')
+    const hits = searchWiki(query)
+    if (!hits.length) return ok(`没有在 Wiki 里找到「${query}」相关内容。可用页面：${listWikiPages().map((p) => p.id).join('、')}。`)
+    return ok(hits.map((h) => `- ${h.id} | ${h.title}：${h.excerpt}`).join('\n'))
   },
 
   'search.video': async ({ params, deps }) => {

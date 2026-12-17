@@ -115,6 +115,10 @@ describe('动作注册表 · 设置项一一对应', () => {
     // 只能由用户亲手确认开启，助手/Agent 一律只读
     'aiAgentMode',
     'aiLogEnabled',
+    // v1.4.20：MCP 两个安全开关 + 新手引导状态只读
+    'mcpEnabled',
+    'mcpAllowConfirm',
+    'onboardingDone',
   ]
     for (const field of SETTINGS_FIELDS) {
       const action = getAssistantAction(`settings.set-${field}`)

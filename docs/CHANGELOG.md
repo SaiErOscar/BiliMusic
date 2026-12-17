@@ -5,6 +5,33 @@
 
 ---
 
+## v1.4.20 — 收官：MCP 外部接入、内置 Wiki、关于项目、计划自启、新手引导
+
+**发布日期：2026-12-18**
+
+> v1.4 最后一个版本：让 BiliMusic 可被外部 Agent 调用，并自带完整说明书。
+
+### 新增
+
+- **MCP 外部 Agent 接入**：设置 → MCP 接入。本机回环 MCP 服务（Bearer token、每次启动随机端口与一次性 token、发现文件 0600）+ 随包 stdio 代理 `mcp/bilimusic-mcp.cjs`，Codex / DSH / Claude Code / WorkBuddy / onecode 等均可接入；提供「复制接入提示词」「复制手动配置」与配置原文预览；工具面复用动作表（69 个动作中除 `settings.set-downloadDir` 外的全部），「需确认」动作默认拒绝（可在设置里显式允许）。
+- **内置 Wiki**：`src/wiki` 9 页中文文档（快速开始 / 搜索与发现 / 播放与歌词 / 歌单与收藏 / 下载与本地音乐 / AI 助手与 Agent / MCP 接入 / 设置详解 / 常见问题）；「设置 → 关于 → 使用说明」左侧竖排标签切换分页。新增只读动作 `wiki.list` / `wiki.read` / `wiki.search`，Agent 按需读取、不占上下文。
+- **关于项目面板**：设置 → 关于 → 关于项目：项目简介、原作者 Hanversion 与当前维护者 SaiErOscar、设计目的，以及「去 GitHub 点 Star」「在 GitHub 上查看」两个按钮。
+- **开机自启（计划任务）**：设置 → 启动与引导 → 开机自启。Windows 用 `schtasks /SC ONLOGON /TN BiliMusic`；Linux 写 XDG `autostart/bilimusic.desktop`（AppImage 用 `APPIMAGE` 真实路径）；macOS 用登录项；失败原因就地显示。
+- **首次启动新手引导**：3 步简短引导（找歌与播放 / 歌词与桌面歌词 / AI 与外部 Agent），可跳过并持久化；设置 → 启动与引导 →「重新查看新手引导」可重看（全平台可见）。
+
+### 改进
+
+- 三个新弹窗共用 `useModalFocus`：打开聚焦、Tab 循环、Esc 关闭、关闭还原焦点。
+- 设置页新增「MCP 接入」「启动与引导」拆至 `SettingsExtraSections.tsx`，Settings 体积继续低于 72KB 守卫线。
+- MCP 启停代际保护与并发去重；关闭时对在途调用返回「MCP 服务已关闭」；请求体 2MB 上限 + UTF-8 流式解码；发现文件 0600 且按 token 匹配删除；单实例锁防双实例覆盖或误删。
+- 工作区根目录遗留过程文件（脚本 / 日志 / 截图 / 临时目录，55 项）归档至 `archive/root-cleanup/`（不删除、独立 git 仓库）。
+
+### 测试
+
+- 动作表 69 条（新增 3 个 wiki 动作与 3 个只读设置项）；新增 `tests/v1420.test.ts` 10 项，全量 85 文件 / 1685 项通过。
+
+---
+
 ## v1.4.19 — 还债：计划事实源、巨型文件、高风险出口
 
 **发布日期：2026-12-13**

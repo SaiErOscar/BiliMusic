@@ -104,8 +104,8 @@ beforeEach(() => {
 /* ================= 1. 全覆盖：63 个动作都有执行分支 ================= */
 
 describe('动作覆盖：注册表里每个动作都能被执行', () => {
-  it('注册表确实是 63 条，confirm 恰好 2 条', () => {
-    expect(ASSISTANT_ACTIONS.length).toBe(63)
+  it('注册表确实是 69 条（v1.4.20 加入 3 个 Wiki 只读动作 + 3 个只读设置项），confirm 恰好 2 条', () => {
+    expect(ASSISTANT_ACTIONS.length).toBe(69)
     const confirmIds = ASSISTANT_ACTIONS.filter(a => a.risk === 'confirm').map(a => a.id)
     expect(confirmIds.sort()).toEqual(['export.mv-single', 'playlist.delete'])
   })
@@ -166,9 +166,9 @@ describe('动作覆盖：注册表里每个动作都能被执行', () => {
     }
   })
 
-  it('settings 的 40 个字段全部命中：可设置的 33 条成功，7 条只读字段给出可读拒绝', async () => {
+  it('settings 的 43 个字段全部命中：可设置的 33 条成功，10 条只读字段给出可读拒绝', async () => {
     const settingsActions = ASSISTANT_ACTIONS.filter(a => a.group === 'settings')
-    expect(settingsActions.length).toBe(40)
+    expect(settingsActions.length).toBe(43)
 
     const base = ctx(makePlayer())
     const writable: string[] = []
@@ -196,6 +196,10 @@ describe('动作覆盖：注册表里每个动作都能被执行', () => {
       'settings.set-autoLyricTextColor',
       'settings.set-equalizer',
       'settings.set-lyricPresets',
+      // v1.4.20：MCP 两个安全开关 + 新手引导状态只读（按 sort 顺序排列）
+      'settings.set-mcpAllowConfirm',
+      'settings.set-mcpEnabled',
+      'settings.set-onboardingDone',
       'settings.set-themeSeedOverride',
     ])
   })

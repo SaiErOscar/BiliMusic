@@ -65,6 +65,29 @@ export interface MvExportApi {
  * v1.4.13-pre14 原生对话框能力：渲染层确认框交给主进程 dialog.showMessageBox。
  * 返回 true = 用户点「确定」；false = 取消 / 关闭对话框（语义同 window.confirm）。
  */
+/** v1.4.20 外部 Agent 接入（MCP）——工具定义由渲染层发布给主进程 */
+export interface McpToolSchema {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+export interface McpStatusResult {
+  running: boolean
+  port: number
+  toolCount: number
+  endpointFile: string
+  error?: string
+}
+
+export interface McpClientConfig {
+  configJson: string
+  prompt: string
+  command: string
+  args: string[]
+  endpoint: string
+}
+
 export interface NativeDialogApi {
   confirm: (options: { message: string; detail?: string }) => Promise<boolean>
 }
@@ -455,6 +478,16 @@ declare global {
       onMvExportProgress?: MvExportApi['onMvExportProgress']
       /** v1.4.13-pre14 原生确认框（dialog.showMessageBox）；老 preload 无此字段，调用方降级 window.confirm */
       nativeDialog?: NativeDialogApi
+      /** v1.4.20 外部 Agent 接入（MCP 本地服务） */
+      mcpConfigure?: (enabled: boolean) => Promise<McpStatusResult>
+      mcpStatus?: () => Promise<McpStatusResult>
+      mcpPublishTools?: (tools: McpToolSchema[]) => Promise<{ ok: boolean; count: number }>
+      mcpGetConfig?: () => Promise<McpClientConfig>
+      mcpRespond?: (payload: { id: string; ok: boolean; message: string; needsConfirm?: boolean; error?: string }) => void
+      onMcpInvoke?: (callback: (req: { id: string; tool: string; args: Record<string, unknown> }) => void) => () => void
+      /** v1.4.20 开机自启（Windows 计划任务） */
+      autoStartGet?: () => Promise<{ enabled: boolean; taskName: string }>
+      autoStartSet?: (enabled: boolean) => Promise<{ ok: boolean; enabled: boolean; error?: string }>
     }
   }
 }

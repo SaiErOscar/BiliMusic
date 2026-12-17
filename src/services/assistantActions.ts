@@ -291,6 +291,35 @@ const SYSTEM_ACTIONS: AssistantAction[] = [
   },
 ]
 
+const WIKI_ACTIONS: AssistantAction[] = [
+  {
+    id: 'wiki.list',
+    label: '（只读）列出内置 Wiki 页面目录',
+    aliases: ['Wiki目录', '文档目录', '帮助目录', '使用说明目录'],
+    group: 'wiki',
+    risk: 'safe',
+    params: [],
+  },
+  {
+    id: 'wiki.read',
+    label: '（只读）读取内置 Wiki 的某一页全文',
+    aliases: ['读Wiki', '查看文档', '使用说明', '帮助文档'],
+    group: 'wiki',
+    risk: 'safe',
+    params: [req('page', 'string', '页面 id（先用 wiki.list 或 wiki.search 查）')],
+    askFor: () => '想看哪一页？先用 wiki.list 看目录。',
+  },
+  {
+    id: 'wiki.search',
+    label: '（只读）搜索内置 Wiki',
+    aliases: ['搜Wiki', '搜文档', '找帮助'],
+    group: 'wiki',
+    risk: 'safe',
+    params: [req('query', 'string', '关键词')],
+    askFor: () => '想搜什么内容？',
+  },
+]
+
 /* ---------- 设置项：AppSettings 每个字段一条动作 ---------- */
 
 /**
@@ -578,6 +607,14 @@ const SETTING_SPECS: SettingSpec[] = [
    */
   { field: 'aiAgentMode', label: '（只读）AI Agent 模式开关，需用户在 AI 设置里手动开启并确认', aliases: ['Agent模式', 'AI代理模式'] },
   { field: 'aiLogEnabled', label: '（只读）AI 对话日志开关，需用户在 AI 设置里手动开启并确认', aliases: ['AI日志', '对话日志'] },
+  /*
+   * v1.4.20：这三个也只读。
+   * MCP 开关与「允许需确认操作」是安全边界，必须由用户亲手在设置页打开；
+   * 新手引导是否已看只是界面状态，没有让 Agent 改写的理由。
+   */
+  { field: 'mcpEnabled', label: '（只读）MCP 接入开关，需用户在 设置 → MCP 接入 中手动开启', aliases: ['MCP接入', 'MCP开关', '外部Agent接入'] },
+  { field: 'mcpAllowConfirm', label: '（只读）MCP 是否允许需确认操作，需用户在设置中手动开启', aliases: ['MCP确认操作', '外部Agent确认'] },
+  { field: 'onboardingDone', label: '（只读）新手引导是否已看过', aliases: ['新手引导', '首次引导'] },
 ]
 
 const SETTINGS_ACTIONS: AssistantAction[] = SETTING_SPECS.map(spec => {
@@ -606,6 +643,7 @@ export const ASSISTANT_ACTIONS: AssistantAction[] = [
   ...SEARCH_ACTIONS,
   ...EXPORT_ACTIONS,
   ...SYSTEM_ACTIONS,
+  ...WIKI_ACTIONS,
   ...SETTINGS_ACTIONS,
 ]
 
@@ -659,9 +697,10 @@ const GROUP_LABELS: Record<string, string> = {
   export: '导出',
   settings: '设置（id 前缀 settings.set-）',
   system: '系统',
+  wiki: '内置 Wiki（按需读取，勿整本塞进上下文）',
 }
 
-const GROUP_ORDER = ['playback', 'playlist', 'favorite', 'download', 'search', 'export', 'settings', 'system']
+const GROUP_ORDER = ['playback', 'playlist', 'favorite', 'download', 'search', 'export', 'settings', 'system', 'wiki']
 
 /** 只读动作（params 为空且 label 以「（只读）」开头） */
 function isReadOnly(action: AssistantAction): boolean {
