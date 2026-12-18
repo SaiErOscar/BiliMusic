@@ -299,11 +299,14 @@ describe('设置页「播放」板块拆分（v1.4.9-pre4）', () => {
     // 两个板块都挂 settings-span 类，CSS 里对应 grid-column: 1 / -1。
     // 注意：不能用 indexOf('>') 截取开标签——icon={<X size={20} />} 里就有个 '>'，
     // 会提前截断。这里直接在板块标题之后的固定窗口内找 className 声明。
+    // v1.4.20：「关于」分组为给 Windows CRLF 下的 72KB 体积守卫留余量，已抽到 SettingsAboutSection.tsx
+    const aboutSrc = readFileSync(path.resolve(__dirname, '../src/components/SettingsAboutSection.tsx'), 'utf8').replace(/\r\n/g, '\n')
     for (const title of ['账号', '关于']) {
-      const start = settingsSrc.indexOf(`<SettingsGroup title="${title}"`)
+      const src = title === '关于' ? aboutSrc : settingsSrc
+      const start = src.indexOf(`<SettingsGroup title="${title}"`)
       expect(start, `未找到板块「${title}」`).toBeGreaterThan(-1)
       // 该板块开标签的窗口：到下一个换行后的「>」为止（SettingsGroup 是多行或单行均可）
-      const window = settingsSrc.slice(start, start + 200)
+      const window = src.slice(start, start + 200)
       const hasSpan = /className="settings-span"/.test(window)
       expect(hasSpan, `板块「${title}」未挂 settings-span，窗口内容：${window.split('\n')[0]}`).toBe(true)
     }

@@ -8,9 +8,6 @@ import {
   FileUp,
   Download,
   FolderOpen,
-  HardDrive,
-  Github,
-  Info,
   LogIn,
   LogOut,
   Monitor,
@@ -18,11 +15,8 @@ import {
   Music2,
   Palette,
   RefreshCw,
-  Settings as SettingsIcon,
   Sun,
-  Trash2,
   UserRound,
-  BookOpen,
   AlignLeft,
 } from 'lucide-react'
 import { ActionButton, MusicHero, MusicPageShell } from '@/components/AppleMusicPage'
@@ -31,6 +25,7 @@ import BackupModal from '@/components/BackupModal'
 import AboutProjectModal from '@/components/AboutProjectModal'
 import OnboardingModal from '@/components/OnboardingModal'
 import { McpAccessGroup, StartupGuideGroup } from '@/components/SettingsExtraSections'
+import { SettingsAboutSection } from '@/components/SettingsAboutSection'
 import FontSelect from '@/components/FontSelect'
 import ColorField from '@/components/ColorField'
 import AiPlaylistPanel from '@/components/AiPlaylistPanel'
@@ -1134,49 +1129,23 @@ export default function Settings() {
             </div>
           </SettingsGroup>
 
-          <SettingsGroup title="关于" icon={<Info size={20} />} className="settings-span">
-            <SettingsRow label="版本">
-              <span className="settings-version">BiliMusic v{appVersion}</span>
-            </SettingsRow>
-            <div className="settings-actions">
-              {!isHarmonyOS && (
-                <button type="button" onClick={checkUpdate}>
-                  <SettingsIcon size={14} />
-                  检查更新
-                </button>
-              )}
-              {!isHarmonyOS && updateAction && (
-                <button type="button" onClick={runUpdateAction}>
-                  <RefreshCw size={14} />
-                  {updateAction === 'restart' ? '重启并安装' : '立即重载'}
-                </button>
-              )}
-              <button type="button" onClick={() => setShowHelp(true)}>
-                <BookOpen size={14} />
-                使用说明
-              </button>
-              {!isHarmonyOS && (
-                <button type="button" onClick={() => setShowBackup(true)}>
-                  <HardDrive size={14} />
-                  备份数据
-                </button>
-              )}
-              <button type="button" onClick={() => setShowAboutProject(true)}>
-                <Github size={14} />
-                关于项目
-              </button>
-              <button type="button" onClick={() => {
-                const n = clearNonCriticalCache()
-                setCacheMsg(`已清除 ${n} 项歌词缓存`)
-                setTimeout(() => setCacheMsg(''), 3000)
-              }}>
-                <Trash2 size={14} />
-                清除缓存
-              </button>
-              {cacheMsg && <span className="settings-hint">{cacheMsg}</span>}
-              {updateStatus && <span>{updateStatus}</span>}
-            </div>
-          </SettingsGroup>
+          <SettingsAboutSection
+            appVersion={appVersion}
+            isHarmonyOS={isHarmonyOS}
+            updateStatus={updateStatus}
+            updateAction={updateAction}
+            cacheMsg={cacheMsg}
+            onCheckUpdate={checkUpdate}
+            onRunUpdateAction={runUpdateAction}
+            onShowHelp={() => setShowHelp(true)}
+            onShowBackup={() => setShowBackup(true)}
+            onShowAboutProject={() => setShowAboutProject(true)}
+            onClearCache={() => {
+              const n = clearNonCriticalCache()
+              setCacheMsg(`已清除 ${n} 项歌词缓存`)
+              setTimeout(() => setCacheMsg(''), 3000)
+            }}
+          />
       </div>
           {/*
             v1.4.13-pre11 AI 配置二级菜单：顶部三个分页（直连 / WorkBuddy 中国版 / 国际版）。
