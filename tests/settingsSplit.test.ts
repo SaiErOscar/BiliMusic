@@ -113,17 +113,26 @@ function countRealRows(fragment: string): number {
  */
 const MEASURED_GROUP_HEIGHT: Record<string, number> = {
   外观: 456,
-  // v1.4.15：均衡器入口（pre1）+ 淡入淡出切歌（pre2）各占一行，287 + 68 + 68 = 423。
-  // 实测依据：该组六行里五行普通行各 68px、睡眠定时 103.1px，表头 28.8px；
-  // 旧值 287 = 3×68 + 83，此后每加一行必须同步 +68。
-  播放: 423,
+  // v1.4.20 修订复测（1730×1034 视口，真实 preload + IPC 桩）：播放 491。
+  // 该组六行：音质/均衡器/自动播放/全局媒体键/睡眠定时/淡入淡出切歌。
+  播放: 491,
   歌单云同步: 381,
   歌单迁移: 112,
   下载: 524,
   'AI 助手': 289,
   'AI 用量': 299,
-  桌面歌词: 589,
+  桌面歌词: 636,
   播放页: 349,
+}
+
+/**
+ * v1.4.20 外置分组组件（组件内部自带 SettingsGroup，不在 Settings.tsx 写 title）。
+ * 配平必须把它们在源码里的出现次数也算上——v1.4.20 首发时「MCP 接入」实测 686px
+ * 全堆在右栏（右 2490 / 左 1923，差 22.8%），旧口径漏算它导致测试仍然全绿。
+ * StartupGuideGroup 挂 settings-span 通栏，不属于任何一栏，不在此表内。
+ */
+const COMPONENT_GROUP_HEIGHT: Record<string, number> = {
+  McpAccessGroup: 686,
 }
 
 /**
@@ -143,14 +152,18 @@ function measuredHeight(fragment: string): number {
   const titles = [...code.matchAll(/<SettingsGroup title="([^"]+)"/g)]
     .map((m) => m[1])
     .filter((t) => !SPAN_TITLES.has(t))
-  let total = 0
+  const heights: number[] = []
   for (const t of titles) {
     const h = MEASURED_GROUP_HEIGHT[t]
     expect(h, '板块「' + t + '」缺少实测高度，请在 Electron 里量一次并补进 MEASURED_GROUP_HEIGHT').toBeTypeOf('number')
-    total += h
+    heights.push(h)
+  }
+  for (const [tag, h] of Object.entries(COMPONENT_GROUP_HEIGHT)) {
+    const count = (code.match(new RegExp('<' + tag + '\\b', 'g')) || []).length
+    for (let i = 0; i < count; i++) heights.push(h)
   }
   // 板块间距（.settings-column 的 gap: 24px），n 块之间共 n-1 段
-  return total + Math.max(0, titles.length - 1) * 24
+  return heights.reduce((a, b) => a + b, 0) + Math.max(0, heights.length - 1) * 24
 }
 
 describe('设置页「播放」板块拆分（v1.4.9-pre4）', () => {
@@ -262,6 +275,8 @@ describe('设置页「播放」板块拆分（v1.4.9-pre4）', () => {
    * 所以移动板块不需要重测。新增板块若不在表里，测试直接失败并要求补测——
    * 这正是上一轮漏掉的动作。
    */
+  /* v1.4.20 修订：新增「MCP 接入」后右栏 2490 / 左栏 1923（差 22.8%），用户报「未配平」。
+   * 把「播放页」移回左栏后：左 2297 / 右 2117（差 7.8%）；本断言同时计入外置组件分组。 */
   it('左右两栏实测高度差不超过 10%（真机高度表，非估算）', () => {
     const { left, right } = columns()
     const leftH = measuredHeight(left)
@@ -293,6 +308,13 @@ describe('设置页「播放」板块拆分（v1.4.9-pre4）', () => {
     expect(syncInLeft).toBe(true)
     expect(transferInRight).toBe(true)
     expect(transferInLeft).toBe(false)
+  })
+
+  it('「启动与引导」保持横跨两栏（settings-span），不参与两栏配平', () => {
+    const extra = readFileSync(path.resolve(__dirname, '../src/components/SettingsExtraSections.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    const start = extra.indexOf('<SettingsGroup title="启动与引导"')
+    expect(start).toBeGreaterThan(-1)
+    expect(extra.slice(start, start + 200)).toMatch(/className="settings-span"/)
   })
 
   it('账号与关于保持横跨两栏（settings-span）', () => {

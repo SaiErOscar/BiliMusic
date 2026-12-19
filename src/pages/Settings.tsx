@@ -717,7 +717,35 @@ export default function Settings() {
             </SettingsRow>
           </SettingsGroup>
 
-
+          {/* v1.4.20 修订：播放页移回左栏（v1.4.20 新增 MCP 接入后右栏高 22.8%，移回后两栏约差 8%） */}
+          <SettingsGroup title="播放页" icon={<Monitor size={20} />}>
+            {/*
+              v1.4.11-pre3 修正：封面取景原先排在「播放页」组末尾，实测在 1280×720 及更矮窗口下
+              落在首屏之外（top=665 / 容器可视高 603），用户报障「设置里找不到」。移到组首，
+              让它在最小窗口下也位于首屏内；组内其余顺序不变。
+              播放页与 MV 导出共用同一设置，保证成片与屏幕观感一致。
+            */}
+            <SettingsRow label="封面显示方式" description="播放页与导出的 MV 共用：裁剪铺满方框 / 保持原比例完整显示 / 拉伸填满（变形）">
+              <select
+                className="settings-select"
+                value={settings.coverFit}
+                onChange={(e) => setAppSettings({ coverFit: e.target.value as typeof settings.coverFit })}
+              >
+                <option value="cover">裁剪（铺满方框）</option>
+                <option value="contain">保持原比例（可能留白）</option>
+                <option value="fill">拉伸（填满，会变形）</option>
+              </select>
+            </SettingsRow>
+            <SettingsRow label="音频可视化" description="播放页与导出的 MV 显示频谱柱状图（开启后起播与导出略慢；勾选 MV 无控件导出时不含）">
+              <ToggleSwitch checked={settings.audioVisualizer} onChange={() => setAppSettings({ audioVisualizer: !settings.audioVisualizer })} />
+            </SettingsRow>
+            <SettingsRow label="歌词显示" description="播放页自动显示歌词">
+              <ToggleSwitch checked={settings.showLyrics} onChange={() => setAppSettings({ showLyrics: !settings.showLyrics })} />
+            </SettingsRow>
+            <SettingsRow label="歌词双语" description="歌词行下方显示译文（仅网易云源提供翻译）">
+              <ToggleSwitch checked={settings.lyricBilingual} onChange={() => setAppSettings({ lyricBilingual: !settings.lyricBilingual })} />
+            </SettingsRow>
+          </SettingsGroup>
 
           <SettingsGroup title="歌单云同步" icon={<Cloud size={20} />}>
             <SettingsRow label="WebDAV 地址">
@@ -1073,40 +1101,6 @@ export default function Settings() {
               </SettingsRow>
             </SettingsGroup>
           )}
-
-          {/* v1.4.9-pre4 桌面歌词板块：歌词窗外观（配色/字号/粗细/字体/样式预设）。
-              放左栏与「外观」相邻——两者都是「视觉呈现」，语义连贯且高度配平。 */}
-
-
-
-          <SettingsGroup title="播放页" icon={<Monitor size={20} />}>
-            {/*
-              v1.4.11-pre3 修正：封面取景原先排在「播放页」组末尾，实测在 1280×720 及更矮窗口下
-              落在首屏之外（top=665 / 容器可视高 603），用户报障「设置里找不到」。移到组首，
-              让它在最小窗口下也位于首屏内；组内其余顺序不变。
-              播放页与 MV 导出共用同一设置，保证成片与屏幕观感一致。
-            */}
-            <SettingsRow label="封面显示方式" description="播放页与导出的 MV 共用：裁剪铺满方框 / 保持原比例完整显示 / 拉伸填满（变形）">
-              <select
-                className="settings-select"
-                value={settings.coverFit}
-                onChange={(e) => setAppSettings({ coverFit: e.target.value as typeof settings.coverFit })}
-              >
-                <option value="cover">裁剪（铺满方框）</option>
-                <option value="contain">保持原比例（可能留白）</option>
-                <option value="fill">拉伸（填满，会变形）</option>
-              </select>
-            </SettingsRow>
-            <SettingsRow label="音频可视化" description="播放页与导出的 MV 显示频谱柱状图（开启后起播与导出略慢；勾选 MV 无控件导出时不含）">
-              <ToggleSwitch checked={settings.audioVisualizer} onChange={() => setAppSettings({ audioVisualizer: !settings.audioVisualizer })} />
-            </SettingsRow>
-            <SettingsRow label="歌词显示" description="播放页自动显示歌词">
-              <ToggleSwitch checked={settings.showLyrics} onChange={() => setAppSettings({ showLyrics: !settings.showLyrics })} />
-            </SettingsRow>
-            <SettingsRow label="歌词双语" description="歌词行下方显示译文（仅网易云源提供翻译）">
-              <ToggleSwitch checked={settings.lyricBilingual} onChange={() => setAppSettings({ lyricBilingual: !settings.lyricBilingual })} />
-            </SettingsRow>
-          </SettingsGroup>
 
         </div>
 

@@ -99,13 +99,14 @@ export function StyledSelect({
   )
 }
 
-export function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
+export function ToggleSwitch({ checked, onChange, disabled = false }: { checked: boolean; onChange: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"
       className={`settings-toggle ${checked ? 'is-on' : ''}`}
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
       onClick={onChange}
     >
       <span />

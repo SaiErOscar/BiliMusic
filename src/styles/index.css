@@ -4207,6 +4207,12 @@ body {
   transform: translateX(20px);
 }
 
+/* v1.4.20 修订：开机自启注册期间禁用开关，避免重复点击 */
+.settings-toggle:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .settings-color {
   width: 40px;
   height: 34px;

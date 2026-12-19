@@ -90,6 +90,9 @@ export function McpAccessGroup() {
 
 export function StartupGuideGroup({ onShowOnboarding }: { onShowOnboarding: () => void }) {
   const [autoStart, setAutoStart] = useState<boolean | null>(null)
+  // v1.4.20 修订：注册计划任务需要起一次 PowerShell（约 1 秒），期间禁用开关并提示「设置中…」，
+  // 避免用户以为没点上而反复点击；失败后恢复可点击，便于重试。
+  const [autoBusy, setAutoBusy] = useState(false)
   const [autoErr, setAutoErr] = useState('')
   const canAutoStart = !!platform.autoStart
 
@@ -102,15 +105,22 @@ export function StartupGuideGroup({ onShowOnboarding }: { onShowOnboarding: () =
   }, [])
 
   const toggleAutoStart = async () => {
-    if (!platform.autoStart) return
+    if (!platform.autoStart || autoBusy || autoStart === null) return
+    const next = !autoStart
+    setAutoBusy(true)
+    setAutoErr('')
     try {
-      const r = await platform.autoStart.set(!autoStart)
+      const r = await platform.autoStart.set(next)
       if (r) {
         setAutoStart(r.enabled)
         setAutoErr(r.ok ? '' : (r.error || '设置开机自启失败'))
+      } else {
+        setAutoErr('设置开机自启失败：主进程未返回结果')
       }
     } catch (err) {
       setAutoErr('设置开机自启失败：' + (err instanceof Error ? err.message : String(err)))
+    } finally {
+      setAutoBusy(false)
     }
   }
 
@@ -118,8 +128,13 @@ export function StartupGuideGroup({ onShowOnboarding }: { onShowOnboarding: () =
   return (
     <SettingsGroup title="启动与引导" icon={<Power size={20} />} className="settings-span">
       {canAutoStart && (
-        <SettingsRow label="开机自启" description={autoErr || '使用系统计划任务（Windows 计划任务 / Linux XDG 自启 / macOS 登录项）自动启动 BiliMusic'}>
-          {autoStart === null ? <span className="mcp-status">读取中…</span> : <ToggleSwitch checked={!!autoStart} onChange={toggleAutoStart} />}
+        <SettingsRow label="开机自启" description={autoErr ? '⚠ ' + autoErr : '使用系统计划任务（Windows 计划任务 / Linux XDG 自启 / macOS 登录项）自动启动 BiliMusic'}>
+          {autoStart === null ? <span className="mcp-status">读取中…</span> : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {autoBusy && <span className="mcp-status">设置中…</span>}
+              <ToggleSwitch checked={!!autoStart} disabled={autoBusy} onChange={toggleAutoStart} />
+            </div>
+          )}
         </SettingsRow>
       )}
       <SettingsRow label="新手引导" description="简短介绍搜索、桌面歌词、AI 与 MCP 入口，随时可以重看">
