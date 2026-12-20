@@ -4,19 +4,15 @@ import TitleBar from './TitleBar'
 import Sidebar from './Sidebar'
 import PlayerBar from './PlayerBar'
 import NowPlaying from '@/components/NowPlaying'
-import { useMiniWindowSync } from '@/hooks/useMiniWindowSync'
 import { useAppFonts } from '@/hooks/useAppFonts'
-import { useMediaSessionRemote } from '@/hooks/useMediaSessionRemote'
 import { useNowPlaying } from '@/contexts/NowPlayingContext'
 import { platform } from '@/platform'
 
 export default function MainLayout() {
-  // 迷你窗口（桌面歌词/悬浮窗）状态同步：挂在主布局，随播放状态实时推送
-  useMiniWindowSync()
+  // v1.4.21-pre1：迷你窗/媒体通知同步已移到 App 的 PlaybackSyncBridge，
+  // 避免每 250ms 的进度更新让整个主布局重渲染。
   // v1.3.8 主窗口字体 CSS 变量（标题栏+播放条 / 播放页歌词）
   useAppFonts()
-  // v1.4.7-pre4 Android 通知栏媒体控制（Capacitor 原生；桌面缺失能力自然跳过）
-  useMediaSessionRemote()
   const { expanded, open } = useNowPlaying()
 
   // v1.3.1：向主进程上报播放页开关状态，桌面歌词的隐藏/恢复

@@ -207,7 +207,8 @@ export interface LrclibSong {
 
 export interface LyricsApi {
   search: (keyword: string, page?: number, limit?: number) => Promise<OiapiSong[]>
-  get: (id: string | number, format?: 'lrc' | 'qrc' | 'ksc') => Promise<OiapiLyricData | null>
+  /** v1.4.21-pre1：mid 为 QQ 官方取词用的 songmid，缺省时走 OIAPI */
+  get: (id: string | number, format?: 'lrc' | 'qrc' | 'ksc', mid?: string) => Promise<OiapiLyricData | null>
   /** v1.3.7 手动匹配多源：网易云（offset 翻页） */
   searchNetease: (keyword: string, offset?: number, limit?: number) => Promise<NeteaseSong[]>
   getNetease: (id: string | number) => Promise<OiapiLyricData | null>
@@ -370,6 +371,8 @@ declare global {
       updateTrayPlayerState?: (state: TrayPlayerState) => void
       onTrayPlayerCommand?: (callback: (command: TrayPlayerCommand) => void) => () => void
       updateMiniPlayerState?: (state: MiniPlayerState) => void
+      /** v1.4.21-pre1：仅进度变化的轻量通道 */
+      updateMiniProgress?: (progress: number, duration: number) => void
       onMiniPlayerCommand?: (callback: (command: MiniCommand) => void) => () => void
       toggleDesktopLyric?: () => void
       /** 桌面歌词状态：visible=实际可见 / intent=用户意图（按钮文字跟随它）/ suppressed=播放页抑制中 */

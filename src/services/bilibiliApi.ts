@@ -464,6 +464,35 @@ const AUDIO_QUALITY_IDS: Record<AudioQualityPreference, number[]> = {
   lossless: [30251, 30250, 30280, 30232, 30216], // Hi-Res -> 杜比 -> 高品质 -> 标准
 }
 
+/**
+ * v1.4.21-pre1：按偏好展开所有可用音频线路（主地址 + 备用地址），供播放失败时自动回退。
+ *
+ * 实测（BV1rNeY6mErA）：30280 的主节点与 backup0 返回损坏的 mp4（Chromium 报 MEDIA_ELEMENT_ERROR:4），
+ * 但 backup1 正常；单条 baseUrl 的选法会让这类稿件永久卡在加载。这里按质量偏好排序，
+ * 每条流先主后备依次展开，去重后返回；播放层逐个尝试到能播为止。
+ */
+export function getAudioUrlCandidates(playData: PlayUrlData, preference: AudioQualityPreference = 'lossless'): string[] {
+  const streams = playData.dash?.audio
+  if (!streams?.length) return []
+  const preferredIds = AUDIO_QUALITY_IDS[preference]
+  const rank = (s: AudioStream) => {
+    const idx = preferredIds.indexOf(s.id)
+    return idx >= 0 ? idx : preferredIds.length
+  }
+  const ordered = [...streams].sort((a, b) => {
+    const d = rank(a) - rank(b)
+    return d !== 0 ? d : b.bandwidth - a.bandwidth
+  })
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const s of ordered) {
+    for (const url of [s.baseUrl, ...(s.backupUrl || [])]) {
+      if (url && !seen.has(url)) { seen.add(url); out.push(url) }
+    }
+  }
+  return out
+}
+
 export function getBestAudioUrl(playData: PlayUrlData, preference: AudioQualityPreference = 'lossless'): string {
   const audioStreams = playData.dash.audio
   if (!audioStreams?.length) throw new Error('No audio stream available')
@@ -777,6 +806,8 @@ export interface TrackSource {
   coverUrl: string
   duration: number
   audioUrl: string
+  /** v1.4.21-pre1：按质量偏好排序的全部可尝试线路（主 + 备），播放失败时逐个回退 */
+  audioUrlCandidates: string[]
   audioQuality: number
   audioMimeType: string
 }
@@ -830,6 +861,7 @@ export async function extractAudioFromVideo(
       coverUrl: toHttpsUrl(detail.pic),
       duration: detail.duration,
       audioUrl,
+      audioUrlCandidates: getAudioUrlCandidates(playData, quality),
       audioQuality: bestAudio.quality,
       audioMimeType: bestAudio.mimeType,
     }
@@ -869,6 +901,7 @@ async function extractAudioByAvidCid(
     coverUrl: '',
     duration: 0,
     audioUrl: bestAudio.baseUrl,
+    audioUrlCandidates: getAudioUrlCandidates(playData),
     audioQuality: bestAudio.quality,
     audioMimeType: bestAudio.mimeType,
   }

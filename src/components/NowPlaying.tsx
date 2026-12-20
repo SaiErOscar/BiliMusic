@@ -94,7 +94,8 @@ export default function NowPlaying() {
 
   useEffect(() => {
     if (!expanded) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    // v1.4.21-pre1：Esc 收起播放页时先退出全屏，避免留在全屏窗口
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [expanded, close])
@@ -126,10 +127,16 @@ export default function NowPlaying() {
     }, 180)
   }
 
-  const closeToTray = () => {
-    platform.shell?.close()
+  /** v1.4.21-pre1：收起播放页时若处于全屏，先退出全屏再关闭浮层。 */
+  const handleClose = () => {
+    if (fullscreen) platform.shell?.toggleFullscreen?.()
+    close()
   }
 
+  const closeToTray = () => {
+    if (fullscreen) platform.shell?.toggleFullscreen?.()
+    platform.shell?.close()
+  }
   const openArtistSpace = () => {
     if (!track?.artist.trim()) return
     close()
@@ -351,7 +358,7 @@ export default function NowPlaying() {
             <motion.button
               type="button"
               className="now-playing-close"
-              onClick={close}
+              onClick={handleClose}
               title="收起 (Esc)"
               style={noDrag}
               whileHover={{ y: 1, backgroundColor: 'rgba(255,255,255,0.18)' }}

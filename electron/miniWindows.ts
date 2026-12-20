@@ -1667,6 +1667,13 @@ export function registerMiniWindowHandlers(opts: { getMainWindow: () => BrowserW
     syncAutoColor()
   })
 
+  // v1.4.21-pre1：仅进度变化的轻量通道。每 250ms 的 timeupdate 只更新数值并广播，
+  // 不再重新构造/序列化整份状态（含歌词数组），显著降低长期播放的 IPC 开销。
+  ipcMain.on('mini:progress', (_event, progress: number, duration: number) => {
+    if (Number.isFinite(progress)) miniState.progress = progress
+    if (Number.isFinite(duration)) miniState.duration = duration
+    broadcast()
+  })
   // 小窗 → 主进程：播放命令 / 音量 / 进度 / 显示控制
   ipcMain.on('mini:command', (_event, cmd: MiniCommand) => {
     handleCommand(cmd)

@@ -366,9 +366,10 @@ export default function Settings() {
         case 'up-to-date':
           setUpdateStatus(`已是最新版本（v${event.version}）`); setUpdateAction(null); break
         case 'available':
-          setUpdateStatus(`发现新版本 v${event.version}，正在下载…`); setUpdateAction(null); break
+          // v1.4.21-pre1：明确这是 GitHub 安装包下载，不是渲染层补丁
+          setUpdateStatus(`发现新版本 v${event.version}，正在从 GitHub 下载安装包…`); setUpdateAction(null); break
         case 'progress':
-          setUpdateStatus(`正在下载更新… ${event.percent}%`); break
+          setUpdateStatus(`正在下载 GitHub 安装包… ${event.percent}%`); break
         case 'downloaded':
           setUpdateStatus(`新版本 v${event.version} 已下载`); setUpdateAction('restart'); break
         case 'manual':

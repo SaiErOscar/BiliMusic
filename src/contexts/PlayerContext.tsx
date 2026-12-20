@@ -44,6 +44,40 @@ function shouldIgnoreSpaceShortcut(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
 }
 
+/**
+ * v1.4.21-pre1：设 src 后等待音频真正可播放（canplay），失败/超时返回 false。
+ * 用于逐条探测 B 站音频线路：坏的 CDN 节点会触发 error 或直接超时，
+ * 上层据此切换到下一条主备地址。探测成功时 src 已留在 audio 元素上，避免重复下载。
+ */
+function waitForPlayable(
+  audio: HTMLAudioElement,
+  url: string,
+  timeoutMs: number,
+  isCancelled: () => boolean,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (isCancelled()) { resolve(false); return }
+    let settled = false
+    const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      audio.removeEventListener('canplay', onOk)
+      audio.removeEventListener('error', onBad)
+      resolve(ok)
+    }
+    const onOk = () => finish(true)
+    const onBad = () => finish(false)
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    audio.addEventListener('canplay', onOk)
+    audio.addEventListener('error', onBad)
+    audio.src = url
+    audio.load()
+    // 已缓存且立即可用时 readyState >= 2，manual 触发一次判定
+    if (audio.readyState >= 2) finish(true)
+  })
+}
+
 function getArtworkType(url: string): string {
   // B站 CDN 封面 URL 常带查询参数或派生路径（如 /bfs/archive/xxx.jpg@672w_378h_1c_!web-common.avif），
   // 直接 split('.') 取末段会把参数/路径片段当成扩展名，导致 MediaSession 封面 MIME 误判。
@@ -534,9 +568,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // v1.4.15-pre6 本地音乐：localPath 有值即本地曲目，不走 B 站取流。
         // 播放地址由主进程 lm:// 协议提供（file:// 会被 Chromium 拒绝，实测结论见 localMusic.ts）。
         const isLocal = !!currentTrack.localPath
-        let source: { audioUrl: string }
+        let source: { audioUrl: string; audioUrlCandidates: string[] }
         if (isLocal) {
-          source = { audioUrl: toLocalAudioUrl(currentTrack.localPath as string) }
+          const localUrl = toLocalAudioUrl(currentTrack.localPath as string)
+          source = { audioUrl: localUrl, audioUrlCandidates: [localUrl] }
         } else {
           const { extractAudioFromVideo, getCachedAudioSource, cacheAudioSource } = await import('@/services/bilibiliApi')
           let remote = getCachedAudioSource(currentTrack.bvid || currentTrack.id)
@@ -559,13 +594,33 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           playableUrlRef.current = null
         }
 
-        // 移动端始终下载音频流转 Blob（绕过 Referer 防盗链），桌面端默认原样返回；
-        // v1.4.9-pre2：桌面端开启可视化时也要 Blob（跨域直链拿不到频谱数据）
-        // 均衡器同样需要同源音频（Web Audio 图接管元素），故与可视化共用同一个条件
-        const playableUrl = await resolveAudioPlayableUrl(source.audioUrl, audioGraphNeeded)
-        if (cancelled) {
-          // 本次加载已被切歌/卸载取消：刚建出的 Blob URL 必须立刻释放，否则泄漏
-          releaseAudioPlayableUrl(playableUrl)
+        // v1.4.21-pre1：按质量偏好排序的全部线路（主 + 备）逐个尝试。
+        // 实测 BV1rNeY6mErA 的 30280 主节点/backup0 返回坏 mp4（error=4），backup1 正常；
+        // 单条 baseUrl 会让这类稿件永久卡在加载。这里逐条设 src 并等 canplay，
+        // 失败立即换下一条；只有确认可播放的线路才交给淡入淡出的 swap 起播。
+        const candidates = source.audioUrlCandidates?.length ? source.audioUrlCandidates : [source.audioUrl]
+        let playableUrl = ''
+        let lastError = ''
+        for (const candidate of candidates) {
+          if (cancelled) return
+          // 移动端始终转 Blob；桌面端默认直链，开可视化/均衡器时转 Blob（同源才能取频谱）
+          let url: string
+          try {
+            url = await resolveAudioPlayableUrl(candidate, audioGraphNeeded)
+          } catch {
+            continue
+          }
+          if (cancelled) { releaseAudioPlayableUrl(url); return }
+          const ok = await waitForPlayable(audio, url, 8000, () => cancelled)
+          if (ok) {
+            playableUrl = url
+            break
+          }
+          lastError = '线路不可用'
+          releaseAudioPlayableUrl(url)
+        }
+        if (!playableUrl) {
+          if (!cancelled) throw new Error('全部音频线路均不可用' + (lastError ? '：' + lastError : '') )
           return
         }
         // 同样要处理「上一个 Blob 在 await 期间又被写入」的竞态：以 ref 为准释放
@@ -574,10 +629,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
 
         // v1.4.15-pre2 淡入淡出切歌：swap 就是「换 src + 起播」这一步硬切。
-        // runCrossfade 负责把它包成 淡出 → swap → 淡入；关闭时它同步硬切，
-        // 不做任何渐变调用（与实现本功能前的行为完全一致）。
-        // 新的切歌会递增内部序号，正在进行的淡出立刻作废、不执行 swap。
-        // swapped 标记「换曲是否真的落地」：没落地时必须由本函数释放刚解析出的 URL
+        // 线路已在上文确认可播放，swap 只做无副作用的复用设置。
         let swapped = false
         const outcome = await runCrossfade({
           enabled: crossfadeEnabledRef.current,
@@ -585,9 +637,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           swap: async () => {
             swapped = true
             playableUrlRef.current = playableUrl
-            audio.src = playableUrl
-            audio.load()
-            // 换 src 会重置 playbackRate，必须在 play 前重设当前倍速
             audio.playbackRate = playbackRateRef.current
 
             if (shouldAutoplayRef.current) {
@@ -599,8 +648,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           },
         })
         // 被更新的切歌取代 / 组件已卸载：本次不再起播。
-        // 换曲没落地时，刚解析出的 Blob URL 没有任何持有者（新一次切歌会写自己的），
-        // 必须在这里释放，否则每次抢切都泄漏一个 Blob。
         if (outcome === 'superseded' || cancelled) {
           if (!swapped && playableUrlRef.current !== playableUrl) {
             releaseAudioPlayableUrl(playableUrl)

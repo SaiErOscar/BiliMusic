@@ -76,14 +76,8 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
 
     const appV = app.getVersion()
 
-    // 1) 渲染补丁优先（全平台，含 mac/鸿蒙）：环境支持 OTA + 版本更新 + 满足 minShell + 非黑名单
-    if (rendererUpdateAvailable(manifest, appV)) {
-      ulog('check: -> renderer patch', manifest.rendererVersion)
-      await stageRendererUpdate(manifest)
-      return
-    }
-
-    // 2) 需要整包（新外壳）
+    // v1.4.21-pre1：外壳（内核）更新优先。旧逻辑渲染补丁优先，导致发版只刷渲染层、
+    // 主进程/原生依赖仍是旧版。现在 shellVersion 更高就走安装包更新（自带下载进度）。
     if (semverGt(manifest.shellVersion, appV)) {
       ulog('check: -> shell update, canAutoUpdate=', canAutoUpdateShell())
       // electron-updater 需真实安装包的 app-update.yml，仅打包态加载（electron:start 等非打包运行跳过）
@@ -94,6 +88,13 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
         void shell.openExternal(RELEASES_URL) // mac 未签名 / 鸿蒙：引导手动下载
         emitUpdater({ type: 'manual', url: RELEASES_URL })
       }
+      return
+    }
+
+    // v1.4.21-pre1：仅渲染层更新（外壳版本相同）才走 OTA 热补丁
+    if (rendererUpdateAvailable(manifest, appV)) {
+      ulog('check: -> renderer patch', manifest.rendererVersion)
+      await stageRendererUpdate(manifest)
       return
     }
 

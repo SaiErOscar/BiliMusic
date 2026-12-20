@@ -221,8 +221,7 @@ export function useMiniWindowSync() {
     player.isPlaying,
     player.volume,
     player.isMuted,
-    progress,
-    duration,
+    // v1.4.21-pre1：progress/duration 改走轻量通道，不进完整状态的依赖
     lyrics.lines,
     lyrics.synced,
     lyrics.trackId,
@@ -243,10 +242,15 @@ export function useMiniWindowSync() {
     lyrics.noLyric,
   ])
 
-  // 实时推送：每次 miniState 变化（progress/播放状态/歌词/主题/配色等）即发送给主进程
+  // v1.4.21-pre1：完整状态只在非进度字段变化时推送；进度走轻量通道，避免每 250ms 重发整份歌词数组。
   useEffect(() => {
     platform.miniWindow?.updateMiniPlayerState?.(miniState)
   }, [miniState])
+
+  // 轻量进度推送：节流到 ~250ms 一次（与 timeupdate 同频），只带两个数值。
+  useEffect(() => {
+    platform.miniWindow?.updateMiniProgress?.(progress, duration)
+  }, [progress, duration])
 
   // 命令回调闭包只注册一次，用 ref 持有最新 repeatMode，避免读到初始值
   const repeatModeRef = useRef(player.repeatMode)

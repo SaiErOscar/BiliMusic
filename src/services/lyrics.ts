@@ -248,10 +248,10 @@ async function lrclibGetLyric(id: string | number): Promise<LyricContent> {
 async function getLyricContent(candidate: LyricCandidate): Promise<LyricContent> {
   if (candidate.source === 'netease') return neteaseGetLyric(candidate.songId)
   if (candidate.source === 'lrclib') return lrclibGetLyric(candidate.songId)
-  return oiGetLyric(candidate.songId)
+  return oiGetLyric(candidate.songId, candidate.mid)
 }
 
-async function oiGetLyric(id: string | number): Promise<LyricContent> {
+async function oiGetLyric(id: string | number, candidateMid?: string): Promise<LyricContent> {
   const api = bridge()
   if (!api) {
     // 移动端回退：httpRequest 直连 OIAPI 取 LRC（QQ 源无翻译）
@@ -269,8 +269,9 @@ async function oiGetLyric(id: string | number): Promise<LyricContent> {
     }
   }
   try {
-    const data = await api.get(id, 'lrc')
-    return { content: data?.content || data?.conteng || '' }
+    // v1.4.21-pre1：QQ 官方取词需要 songmid，候选已带；传下去让主进程优先走官方接口
+    const data = await api.get(id, 'lrc', candidateMid || undefined)
+    return { content: data?.content || data?.conteng || '', translation: data?.translation || '' }
   } catch {
     return { content: '' }
   }
@@ -572,10 +573,16 @@ async function searchBestCandidate(track: Track): Promise<LyricCandidate | null>
   if (!queries.length) return null
 
   const seen = new Map<string, LyricCandidate>()
-  for (const q of queries) {
-    const rows = await oiSearch(q, 10)
-    for (const row of rows) if (!seen.has(row.id)) seen.set(row.id, row)
-    if (seen.size >= 24) break
+  // v1.4.21-pre1：自动匹配不再只依赖 QQ 单源。QQ 官方搜索已接入 oiSearch，
+  // 但仍可能在冷门/外文曲上全空；按 QQ → 网易 → LRCLIB 顺序补搜，任一源拿到候选即停。
+  const searchers = [oiSearch, neteaseSearch, lrclibSearch]
+  outer: for (const search of searchers) {
+    for (const q of queries) {
+      const rows = await search(q as never, 10 as never)
+      for (const row of rows) if (!seen.has(row.id)) seen.set(row.id, row)
+      if (seen.size >= 24) break outer
+    }
+    if (seen.size >= 8) break
   }
 
   const ctx = {
@@ -611,7 +618,8 @@ function lyricToResult(candidate: LyricCandidate, content: string, translation?:
 
 // ===== 缓存 =====
 
-const CACHE_KEY = 'bilimusic_lyrics_v2'
+// v1.4.21-pre1：v2→v3，作废旧版单源 QQ 造成的 24h miss 缓存，让多源匹配重新生效
+const CACHE_KEY = 'bilimusic_lyrics_v3'
 const MISS_TTL = 24 * 60 * 60 * 1000
 
 /**
@@ -841,7 +849,7 @@ export async function getLyricForTrack(track: Track): Promise<LyricResult | null
   const candidate = await searchBestCandidate(track)
   if (!candidate) { cacheMiss(track.id); return null }
 
-  const { content, translation } = await oiGetLyric(candidate.songId)
+  const { content, translation } = await oiGetLyric(candidate.songId, candidate.mid)
   const result = lyricToResult(candidate, content, translation)
   if (!result) { cacheMiss(track.id); return null }
 

@@ -146,6 +146,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // 迷你窗口（桌面歌词/悬浮窗）状态同步与命令
   updateMiniPlayerState: (state) => ipcRenderer.send('mini:state', state),
+  // v1.4.21-pre1：仅进度变化的轻量通道，避免每 250ms 重发整份歌词数组
+  updateMiniProgress: (progress, duration) => ipcRenderer.send('mini:progress', progress, duration),
   onMiniPlayerCommand: (callback) => {
     const listener = (_event, cmd) => callback(cmd)
     ipcRenderer.on('mini:player-command', listener)

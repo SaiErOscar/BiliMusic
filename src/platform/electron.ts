@@ -106,6 +106,7 @@ export const electronPlatform: Platform = {
     if (!a) return undefined
     return {
       updateMiniPlayerState: a.updateMiniPlayerState,
+      updateMiniProgress: a.updateMiniProgress,
       onMiniPlayerCommand: a.onMiniPlayerCommand,
       toggleDesktopLyric: a.toggleDesktopLyric,
       getDesktopLyricVisible: a.getDesktopLyricVisible,

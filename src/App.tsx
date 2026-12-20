@@ -8,6 +8,8 @@ import { PlayerProvider } from '@/contexts/PlayerContext'
 import { NowPlayingProvider } from '@/contexts/NowPlayingContext'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { AddToPlaylistProvider } from '@/contexts/AddToPlaylistContext'
+import { useMiniWindowSync } from '@/hooks/useMiniWindowSync'
+import { useMediaSessionRemote } from '@/hooks/useMediaSessionRemote'
 import LoginDialog from '@/components/LoginDialog'
 import GlobalShareSheet from '@/components/GlobalShareSheet'
 import { McpBridge } from '@/hooks/useMcpBridge'
@@ -43,6 +45,19 @@ function GlobalLoginDialog() {
   )
 }
 
+
+/**
+ * v1.4.21-pre1：把每 250ms 订阅播放进度的副作用隔离到独立组件。
+ * 旧实现挂在主布局 MainLayout 上，progress 每次 timeupdate 变化都会让整个布局
+ * （侧栏、当前路由页面、播放条、播放页）跟着重渲染，是长期播放后卡顿的主因。
+ * 这里只做副作用、返回 null：进度变化只重渲染这个空组件，不触碰 UI 树。
+ */
+function PlaybackSyncBridge() {
+  useMiniWindowSync()
+  useMediaSessionRemote()
+  return null
+}
+
 export default function App() {
   // 渲染层成功挂载后回报主进程：确认当前（可能是 OTA 热补丁的）渲染包可用，避免下次启动误回滚
   useEffect(() => {
@@ -59,6 +74,7 @@ export default function App() {
       <PlayerProvider>
         <NowPlayingProvider>
           <AddToPlaylistProvider>
+            <PlaybackSyncBridge />
             <Routes>
               <Route element={<MainLayout />}>
                 <Route path="/" element={<Discover />} />

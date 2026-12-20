@@ -18,6 +18,9 @@ const NETEASE_SEARCH = 'https://music.163.com/api/search/get'
 const NETEASE_LYRIC = 'https://music.163.com/api/song/lyric'
 const LRCLIB_SEARCH = 'https://lrclib.net/api/search'
 const LRCLIB_GET = 'https://lrclib.net/api/get'
+// v1.4.21-pre1：QQ 官方接口（实测 ~250ms，OIAPI 已降到 ~9s 且返回结构变更）
+const QQ_SEARCH = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp'
+const QQ_LYRIC = 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg'
 
 /** 本地歌词文件：只认这两种扩展名，且拒绝超大文件（歌词文本不会这么大） */
 const MAX_LYRIC_BYTES = 2 * 1024 * 1024
@@ -102,7 +105,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 async function fetchJson(url: string, headers?: Record<string, string>): Promise<any | null> {
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 9000)
+  const timer = setTimeout(() => ctrl.abort(), 12000)
   try {
     const resp = await net.fetch(url, { signal: ctrl.signal, headers })
     if (!resp.ok) return null
@@ -120,6 +123,29 @@ export function registerLyricsApiHandlers() {
     const q = String(keyword || '').trim()
     if (!q) return []
 
+    // v1.4.21-pre1：优先 QQ 官方搜索（实测 ~250ms，OIAPI 已降到 ~9s 且返回结构变更）
+    try {
+      const qurl = new URL(QQ_SEARCH)
+      qurl.searchParams.set('w', q)
+      qurl.searchParams.set('p', String(page))
+      qurl.searchParams.set('n', String(limit))
+      qurl.searchParams.set('format', 'json')
+      const qj = await fetchJson(qurl.toString(), { 'User-Agent': NETEASE_HEADERS['User-Agent'], Referer: 'https://y.qq.com/' })
+      const list = qj?.data?.song?.list
+      if (Array.isArray(list) && list.length) {
+        return list.filter((it: any) => isObject(it) && typeof it.songname === 'string').map((it: any) => ({
+          name: String(it.songname || ''),
+          singer: Array.isArray(it.singer) ? it.singer.map((s: any) => String(s?.name || '')).filter(Boolean) : [],
+          album: String(it.albumname || ''),
+          mid: String(it.songmid || ''),
+          id: String(it.songid || ''),
+          album_mid: String(it.albummid || ''),
+          duration: Number(it.interval) || 0,
+          image: '',
+        }))
+      }
+    } catch { /* 官方接口失败 → OIAPI 兜底 */ }
+
     const url = new URL(OIAPI_QQ_LYRIC)
     url.searchParams.set('keyword', q)
     url.searchParams.set('page', String(page))
@@ -127,14 +153,31 @@ export function registerLyricsApiHandlers() {
     url.searchParams.set('type', 'json')
 
     const json = await fetchJson(url.toString())
-    const data = json?.data
+    // v1.4.21-pre1：OIAPI 的 data 现在是 { items: [...] }，旧版是数组，两者都兼容
+    const data = Array.isArray(json?.data) ? json.data : json?.data?.items
     if (!Array.isArray(data)) return []
     return data.filter((item): item is OiapiSong => isObject(item) && typeof item.name === 'string')
   })
 
-  ipcMain.handle('lyrics:get', async (_event, id: string | number, format = 'lrc'): Promise<OiapiLyricData | null> => {
+  ipcMain.handle('lyrics:get', async (_event, id: string | number, format = 'lrc', mid?: string): Promise<OiapiLyricData | null> => {
     const songId = String(id || '').trim()
     if (!songId) return null
+
+    // v1.4.21-pre1：QQ 官方取词（带 mid，实测 ~235ms），失败退回 OIAPI
+    if (mid) {
+      try {
+        const lurl = new URL(QQ_LYRIC)
+        lurl.searchParams.set('songmid', mid)
+        lurl.searchParams.set('format', 'json')
+        lurl.searchParams.set('nobase64', '1')
+        const lj = await fetchJson(lurl.toString(), { 'User-Agent': NETEASE_HEADERS['User-Agent'], Referer: 'https://y.qq.com/portal/player.html' })
+        const lyric = lj?.lyric
+        if (typeof lyric === 'string' && lyric.trim()) {
+          const trans = lj?.trans
+          return typeof trans === 'string' && trans.trim() ? { content: lyric, translation: trans } : { content: lyric }
+        }
+      } catch { /* 官方取词失败 → OIAPI 兜底 */ }
+    }
 
     const url = new URL(OIAPI_QQ_LYRIC)
     url.searchParams.set('id', songId)
@@ -143,6 +186,8 @@ export function registerLyricsApiHandlers() {
 
     const json = await fetchJson(url.toString())
     if (!json || json.code !== 1) return null
+    // v1.4.21-pre1：OIAPI 取词改为 message 字段承载 LRC（实测），data 兼容旧结构
+    if (typeof json.message === 'string' && json.message.includes('[')) return { content: json.message }
     if (typeof json.data === 'string') return { content: json.data }
     if (isObject(json.data)) return json.data as OiapiLyricData
     if (typeof json.message === 'string' && json.message.includes('[')) return { content: json.message }

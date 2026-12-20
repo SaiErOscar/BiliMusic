@@ -186,6 +186,7 @@ export type PlatformTray = Pick<
 export type PlatformMiniWindow = Pick<
   Window['electronAPI'],
   | 'updateMiniPlayerState'
+  | 'updateMiniProgress'
   | 'onMiniPlayerCommand'
   | 'toggleDesktopLyric'
   | 'getDesktopLyricVisible'
