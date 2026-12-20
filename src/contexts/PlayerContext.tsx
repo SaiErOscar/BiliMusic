@@ -17,6 +17,13 @@ import {
 } from '@/services/audioGraph'
 import { normalizeEqualizer } from '@/services/equalizer'
 import { normalizePlaybackRate } from '@/utils/playbackRate'
+import {
+  startPlaybackAndVerify,
+  LINE_PROBE_TIMEOUT_MS,
+  PLAYBACK_START_TIMEOUT_MS,
+  TOTAL_SOURCE_DEADLINE_MS,
+  type PlaybackStartResult,
+} from '@/utils/audioStartup'
 import { applySleepAction, formatSleepRemaining } from '@/utils/sleepTimer'
 import {
   clearSystemMediaActions,
@@ -133,6 +140,8 @@ interface PlayerContextValue {
   play: (track: Track) => void
   pause: () => void
   togglePlay: () => void
+  /** v1.4.21-pre2：起播失败后重新取播放地址并逐线路探测 */
+  retryPlayback: () => void
   next: () => void
   prev: () => void
   setVolume: (v: number) => void
@@ -251,6 +260,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [repeatMode, setRepeatModeState] = useState<RepeatMode>(() => restoredRef.current.repeatMode)
   const [queue, setQueue] = useState<Track[]>(() => restoredRef.current.queue)
   const [loadingAudio, setLoadingAudio] = useState(false)
+  // v1.4.21-pre2：起播失败时用它强制重跑加载 effect（换线路/重取播放地址）
+  const [reloadToken, setReloadToken] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   // v1.4.9-pre2 音频可视化：设置项来源（默认 false）。仅驱动「开关瞬间」的副作用。
   const audioVisualizerEnabled = settings.audioVisualizer
@@ -312,6 +323,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setToast(msg)
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
     toastTimerRef.current = setTimeout(() => setToast(null), 2000)
+  }, [])
+
+  // v1.4.21-pre2：起播失败后的显式重试入口。候选线路在加载 effect 里已全部试过，
+  // 这里重跑一次完整流程（重新取 playurl + 逐线路探测），比原地重放同一个坏地址有意义。
+  const retryPlayback = useCallback(() => {
+    setReloadToken(t => t + 1)
   }, [])
 
   // setRepeatMode 包装
@@ -599,65 +616,86 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // 单条 baseUrl 会让这类稿件永久卡在加载。这里逐条设 src 并等 canplay，
         // 失败立即换下一条；只有确认可播放的线路才交给淡入淡出的 swap 起播。
         const candidates = source.audioUrlCandidates?.length ? source.audioUrlCandidates : [source.audioUrl]
-        let playableUrl = ''
+        const deadline = Date.now() + TOTAL_SOURCE_DEADLINE_MS
         let lastError = ''
+        let started = false
+
         for (const candidate of candidates) {
           if (cancelled) return
+          if (Date.now() > deadline) { lastError = '线路探测总超时'; break }
           // 移动端始终转 Blob；桌面端默认直链，开可视化/均衡器时转 Blob（同源才能取频谱）
           let url: string
           try {
             url = await resolveAudioPlayableUrl(candidate, audioGraphNeeded)
-          } catch {
+          } catch (e) {
+            lastError = e instanceof Error ? e.message : '线路解析失败'
             continue
           }
           if (cancelled) { releaseAudioPlayableUrl(url); return }
-          const ok = await waitForPlayable(audio, url, 8000, () => cancelled)
-          if (ok) {
-            playableUrl = url
-            break
+
+          const probeMs = Math.max(1000, Math.min(LINE_PROBE_TIMEOUT_MS, deadline - Date.now()))
+          const ok = await waitForPlayable(audio, url, probeMs, () => cancelled)
+          if (!ok) {
+            lastError = '线路不可用'
+            releaseAudioPlayableUrl(url)
+            continue
           }
-          lastError = '线路不可用'
-          releaseAudioPlayableUrl(url)
-        }
-        if (!playableUrl) {
-          if (!cancelled) throw new Error('全部音频线路均不可用' + (lastError ? '：' + lastError : '') )
-          return
-        }
-        // 同样要处理「上一个 Blob 在 await 期间又被写入」的竞态：以 ref 为准释放
-        if (playableUrlRef.current && playableUrlRef.current !== playableUrl) {
-          releaseAudioPlayableUrl(playableUrlRef.current)
+
+          // v1.4.21-pre2：canplay 只说明「能解码」，不说明起播成功。pre1 及更早在 swap 里
+          // 写 play().catch(warn) 后无条件 setIsPlaying(true)，play() 被拒绝时界面照样显示
+          // 正在播放——用户看到的就是「进度条能拖、时间不走、没有声音」。
+          // 这里真正起播并校验时间轴推进，失败就换下一条线路。
+          let swapResult: PlaybackStartResult = { ok: false, reason: 'timeout' }
+          let swapped = false
+          const outcome = await runCrossfade({
+            enabled: crossfadeEnabledRef.current,
+            seconds: crossfadeSecondsRef.current,
+            swap: async () => {
+              swapped = true
+              // 处理「上一个 Blob 在 await 期间又被写入」的竞态：以 ref 为准释放
+              if (playableUrlRef.current && playableUrlRef.current !== url) {
+                releaseAudioPlayableUrl(playableUrlRef.current)
+              }
+              playableUrlRef.current = url
+              audio.playbackRate = playbackRateRef.current
+
+              if (!shouldAutoplayRef.current) {
+                swapResult = { ok: true, reason: 'started' }
+                return
+              }
+              swapResult = await startPlaybackAndVerify(audio, PLAYBACK_START_TIMEOUT_MS, () => cancelled)
+            },
+          })
+          // 被更新的切歌取代 / 组件已卸载：本次不再起播。
+          if (outcome === 'superseded' || cancelled) {
+            if (!swapped && playableUrlRef.current !== url) releaseAudioPlayableUrl(url)
+            return
+          }
+
+          if (swapResult.ok) { started = true; break }
+
+          // 起播失败：释放这条线路、回退状态，换下一条继续试。
+          lastError = swapResult.reason === 'rejected' ? '起播被拒绝' : '起播无响应'
+          if (playableUrlRef.current === url) {
+            playableUrlRef.current = null
+            releaseAudioPlayableUrl(url)
+          }
+          audio.pause()
         }
 
-        // v1.4.15-pre2 淡入淡出切歌：swap 就是「换 src + 起播」这一步硬切。
-        // 线路已在上文确认可播放，swap 只做无副作用的复用设置。
-        let swapped = false
-        const outcome = await runCrossfade({
-          enabled: crossfadeEnabledRef.current,
-          seconds: crossfadeSecondsRef.current,
-          swap: async () => {
-            swapped = true
-            playableUrlRef.current = playableUrl
-            audio.playbackRate = playbackRateRef.current
-
-            if (shouldAutoplayRef.current) {
-              await audio.play().catch((e) => {
-                console.warn('[player] autoplay failed:', e)
-              })
-              if (!cancelled) setIsPlaying(true)
-            }
-          },
-        })
-        // 被更新的切歌取代 / 组件已卸载：本次不再起播。
-        if (outcome === 'superseded' || cancelled) {
-          if (!swapped && playableUrlRef.current !== playableUrl) {
-            releaseAudioPlayableUrl(playableUrl)
-          }
+        if (!started) {
+          if (!cancelled) throw new Error('全部音频线路均不可用' + (lastError ? '：' + lastError : ''))
           return
         }
+        if (!cancelled) setIsPlaying(shouldAutoplayRef.current)
       } catch (e) {
         if (!cancelled) {
           setLoadingAudio(false)
           setIsPlaying(false)
+          // v1.4.21-pre2：全部线路都起不来时必须让用户看见原因，
+          // 否则界面停在「已暂停 + 进度条能拖」，和 pre1 的故障表现无法区分。
+          const msg = e instanceof Error ? e.message : String(e)
+          showToast('无法播放：' + msg)
 
           // 403 重试：清除缓存后重新加载
           if (e instanceof Error && (e.message.includes('403') || e.message.includes('Forbidden'))) {
@@ -675,7 +713,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [currentTrack?.bvid, currentTrack?.id, qualityPreference, audioGraphNeeded])
+  }, [currentTrack?.bvid, currentTrack?.id, qualityPreference, audioGraphNeeded, reloadToken])
 
   // v1.4.8-pre1 倍速：state 变同步 audio + 持久化 settings，playbackRateRef 供 loadAndPlay 重设时使用
   useEffect(() => {
@@ -773,9 +811,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setIsPlaying(false)
     } else {
       shouldAutoplayRef.current = true
-      audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {})
+      // v1.4.21-pre2：以前这里 .catch(() => {}) 静默吞掉起播失败，
+      // 用户点播放没有任何反应也拿不到原因。改为校验起播，失败给提示并重取线路。
+      const audio = audioRef.current
+      if (!audio) return
+      void startPlaybackAndVerify(audio).then((res) => {
+        if (res.ok) {
+          setIsPlaying(true)
+          return
+        }
+        if (res.reason === 'cancelled') return
+        setIsPlaying(false)
+        showToast('播放失败，正在重试线路…')
+        retryPlayback()
+      })
     }
-  }, [currentTrack, isPlaying])
+  }, [currentTrack, isPlaying, retryPlayback, showToast])
 
   const next = useCallback(() => {
     const displayQueue = isShuffled ? shuffledQueueRef.current : queue
@@ -1157,7 +1208,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       play: () => {
         if (!currentTrackRef.current) return
         shouldAutoplayRef.current = true
-        audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {})
+        const audio = audioRef.current
+        if (!audio) return
+        // v1.4.21-pre2：与 togglePlay 同一口径——起播校验失败不得谎报正在播放。
+        void startPlaybackAndVerify(audio).then((res) => {
+          if (res.ok) { setIsPlaying(true); return }
+          if (res.reason === 'cancelled') return
+          setIsPlaying(false)
+        })
       },
       pause: () => {
         shouldAutoplayRef.current = false
@@ -1239,6 +1297,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     play,
     pause,
     togglePlay,
+    retryPlayback,
     next,
     prev,
     setVolume: handleSetVolume,
@@ -1266,7 +1325,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     mediaKeysStatus,
   }), [
     currentTrack, isPlaying, volume, isMuted, repeatMode, isShuffled, queue, loadingAudio,
-    play, pause, togglePlay, next, prev, handleSetVolume, setIsMuted, setRepeatMode, setIsShuffled,
+    play, pause, togglePlay, retryPlayback, next, prev, handleSetVolume, setIsMuted, setRepeatMode, setIsShuffled,
     addToQueue, addTracksToQueue, removeFromQueue, removeMultipleFromQueue, moveInQueue,
     playNow, playNext, clearQueue, toggleLike, playAll, playFromQueue,
     playbackRate, setPlaybackRate, sleepEndsAt, sleepAfterCurrent,
