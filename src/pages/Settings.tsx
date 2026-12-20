@@ -524,8 +524,6 @@ export default function Settings() {
       <div className="settings-grid">
         <div className="settings-column">
 
-
-        
           <SettingsGroup title="外观" icon={<Palette size={20} />}>
             <SettingsRow label="主题模式">
               <SegmentedControl
@@ -576,6 +574,170 @@ export default function Settings() {
               <FontSelect value={settings.playerLyricFontFamily} onChange={(playerLyricFontFamily) => setAppSettings({ playerLyricFontFamily })} />
             </SettingsRow>
           </SettingsGroup>
+
+          <SettingsGroup title="下载" icon={<Download size={20} />}>
+            <SettingsRow label="下载目录">
+              <div className="settings-path">
+                <span>{settings.downloadDir}</span>
+                <button type="button" onClick={changeDownloadDir}>
+                  <FolderOpen size={14} />
+                  更改
+                </button>
+              </div>
+            </SettingsRow>
+            <SettingsRow label="下载音质">
+              <StyledSelect
+                value={settings.downloadQuality}
+                onChange={(downloadQuality) => setAppSettings({ downloadQuality: downloadQuality as AppSettings['downloadQuality'] })}
+                options={['标准', '高品质', '无损']}
+              />
+            </SettingsRow>
+            <SettingsRow label="默认下载格式" description="音频仅含声音，视频含画面+声音">
+              <SegmentedControl
+                options={[
+                  { value: 'audio' as DownloadFormat, label: '音频' },
+                  { value: 'video' as DownloadFormat, label: '视频' },
+                ]}
+                value={settings.downloadFormat}
+                onChange={(downloadFormat) => setAppSettings({ downloadFormat })}
+              />
+            </SettingsRow>
+            <SettingsRow label="打开目录" description="在文件管理器中打开下载目录">
+              <button type="button" onClick={() => platform.download?.openDownloadDir?.(settings.downloadDir)}>
+                <FolderOpen size={14} />
+                打开
+              </button>
+            </SettingsRow>
+            {isMvExportSupported() && (
+              <>
+                <SettingsRow label="MV 导出水印" description="导出播放界面 MV 时在画面角落加 BiliMusic 角标">
+                  <ToggleSwitch checked={settings.mvWatermark} onChange={() => setAppSettings({ mvWatermark: !settings.mvWatermark })} />
+                </SettingsRow>
+                {/* v1.4.9-pre3 无控件导出：只留封面、标题歌手、歌词与水印，隐藏进度条/时间/播放按钮/音量/循环；v1.4.10-pre1 起连频谱柱状图一并隐藏 */}
+                <SettingsRow label="MV 无控件导出" description="导出时隐藏播放控件与频谱柱状图，只保留封面、歌曲信息与歌词（纯净成片）">
+                  <ToggleSwitch checked={settings.mvCleanExport} onChange={() => setAppSettings({ mvCleanExport: !settings.mvCleanExport })} />
+                </SettingsRow>
+                <SettingsRow label="MV 导出流畅度" description="关键帧密度：档位越高画面越流畅，导出越慢、临时占用越大">
+                  <select
+                    className="settings-select"
+                    value={settings.mvSmoothness}
+                    onChange={(e) => setAppSettings({ mvSmoothness: e.target.value as typeof settings.mvSmoothness })}
+                  >
+                    <option value="快速">快速（0.15 秒/帧）</option>
+                    <option value="标准">标准（0.1 秒/帧）</option>
+                    <option value="流畅">流畅（0.05 秒/帧）</option>
+                    <option value="极致">极致（0.03 秒/帧）</option>
+                  </select>
+                </SettingsRow>
+              </>
+            )}
+          </SettingsGroup>
+
+          {/* v1.4.11-pre3 AI 底座：Provider 配置。密钥不写注册表、经 safeStorage 加密落盘，
+              并随「导出全部数据」一并导出。
+              放在左栏：组内 3 行，最小窗口下也落在首屏内。
+              v1.4.11-pre4：不再静默隐藏——能力缺失时显示一行原因，
+              否则 OTA 渲染补丁把渲染层锁旧版时，用户只会看到「设置里没有 AI」而无从排查。 */}
+          {!isAiSupported() ? (
+            <SettingsGroup title="AI 助手" icon={<Sparkles size={20} />}>
+              <SettingsRow label="不可用" stacked description={aiUnsupportedReason()}>
+                <span style={{ fontSize: 12, opacity: 0.7 }}>AI 配置需要桌面端主进程支持</span>
+              </SettingsRow>
+            </SettingsGroup>
+          ) : (
+            <SettingsGroup title="AI 助手" icon={<Sparkles size={20} />}>
+              {/*
+                v1.4.14-pre4「AI 设置抽屉化」。
+
+                旧版这里静态 4 行（推荐方式 / 标题清洗 / 画像与人设 / AI 连接），
+                看着没超限；但两个子面板通过 Row(...) 注入的行不进静态标签，
+                默认态真实渲染 7 行（正好顶上限），生成歌单/画像预览后到 9 行。
+                测试只数静态 <SettingsRow>，所以一直是绿的——检测口径与真实观感脱节。
+
+                现在：配置全部收进 AiSettingsSheet（推荐 / 画像 / 清洗 / 连接 四个分区），
+                分组只留三个高频入口——
+                  智能歌单（生成）、听歌画像（生成）、AI 设置（抽屉）。
+                生成入口刻意留在组内：它们是功能入口不是配置，藏进抽屉等于把主功能埋掉。
+                行数：默认 3 行，歌单预览 / 画像结果各 +1，最坏 5 行（上限 7，留 2 行缓冲）。
+              */}
+              <AiPlaylistPanel config={aiConfig} Row={SettingsRow} />
+              <AiPortraitPanel config={aiConfig} Row={SettingsRow} resetSignal={playStatsResetSignal} />
+              <SettingsRow label="AI 设置" description={aiSettingsSummary}>
+                <ActionButton onClick={() => setAiSettingsOpen(true)}>打开设置</ActionButton>
+              </SettingsRow>
+            </SettingsGroup>
+          )}
+
+          {/*
+            v1.4.13-pre11（用户第 4 项）：用量与费用独立成组。
+            DeepSeek 的金额只有在区分「命中缓存 / 未命中缓存」之后才算得准
+            （缓存命中价约为未命中的 1/10），所以这里把三段分开显示。
+            同时把右栏高度补回来——AI 连接配置收进二级菜单后两栏差 15%。
+          */}
+          {isAiSupported() && (
+            <SettingsGroup title="AI 用量" icon={<Sparkles size={20} />}>
+              <SettingsRow
+                label="本月消耗"
+                stacked
+                description={aiConfig.source === 'workbuddy'
+                  ? 'WorkBuddy 按积分计费；积分来自上游回传，未提供时不计'
+                  : 'token 为估算值（字符数/3）；金额按内置单价估算，非账单'}
+              >
+                <span style={{ fontSize: 12, opacity: 0.8 }}>{usageText}</span>
+              </SettingsRow>
+              <SettingsRow label="输入明细" description="命中缓存的输入单价约为未命中的 1/10，分开记才不会高估">
+                <span style={{ fontSize: 12, opacity: 0.75 }}>
+                  {(() => {
+                    const u = loadUsage()
+                    if (!u.calls) return '暂无数据'
+                    return '缓存命中 ' + u.cacheHitTokens.toLocaleString()
+                      + ' · 未命中 ' + u.cacheMissTokens.toLocaleString()
+                      + ' · 输出 ' + u.outputTokens.toLocaleString()
+                  })()}
+                </span>
+              </SettingsRow>
+              {/*
+                v1.4.13-pre13（用户要求）：金额、积分、刷新合并成一行。
+                拆成三行时右栏比左栏高 14.6%（脚本已修正口径后实测），
+                合并后省下约 220px。
+              */}
+              <SettingsRow
+                label="费用与积分"
+                description="金额按内置单价估算（非账单）；积分由上游回传，未提供时不计"
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12, opacity: 0.85 }}>
+                    {(() => {
+                      const u = loadUsage()
+                      if (!u.calls) return '金额：暂无数据'
+                      const cost = estimateCostYuan(u)
+                      return '金额：' + (cost === null ? '不适用' : '约 ¥' + cost.toFixed(2))
+                    })()}
+                  </span>
+                  <span style={{ fontSize: 12, opacity: 0.85 }}>
+                    {(() => {
+                      const u = loadUsage()
+                      return '积分：' + (u.wbCredits > 0 ? u.wbCredits.toFixed(2) : '本月未消耗')
+                    })()}
+                  </span>
+                  <ActionButton onClick={() => setUsageText(formatUsage(loadUsage()))}>刷新</ActionButton>
+                </div>
+              </SettingsRow>
+            </SettingsGroup>
+          )}
+
+          <McpAccessGroup />
+
+
+
+
+        </div>
+
+
+
+
+
+        <div className="settings-column">
 
           {/* v1.4.9-pre4 板块拆分：「播放」原含 13 行（音质/自动播放/可视化/媒体键/睡眠定时/
               歌词显示/歌词双语/桌面歌词配色字号粗细字体/样式预设），既过长又与「外观」挤在同一列
@@ -717,36 +879,6 @@ export default function Settings() {
             </SettingsRow>
           </SettingsGroup>
 
-          {/* v1.4.20 修订：播放页移回左栏（v1.4.20 新增 MCP 接入后右栏高 22.8%，移回后两栏约差 8%） */}
-          <SettingsGroup title="播放页" icon={<Monitor size={20} />}>
-            {/*
-              v1.4.11-pre3 修正：封面取景原先排在「播放页」组末尾，实测在 1280×720 及更矮窗口下
-              落在首屏之外（top=665 / 容器可视高 603），用户报障「设置里找不到」。移到组首，
-              让它在最小窗口下也位于首屏内；组内其余顺序不变。
-              播放页与 MV 导出共用同一设置，保证成片与屏幕观感一致。
-            */}
-            <SettingsRow label="封面显示方式" description="播放页与导出的 MV 共用：裁剪铺满方框 / 保持原比例完整显示 / 拉伸填满（变形）">
-              <select
-                className="settings-select"
-                value={settings.coverFit}
-                onChange={(e) => setAppSettings({ coverFit: e.target.value as typeof settings.coverFit })}
-              >
-                <option value="cover">裁剪（铺满方框）</option>
-                <option value="contain">保持原比例（可能留白）</option>
-                <option value="fill">拉伸（填满，会变形）</option>
-              </select>
-            </SettingsRow>
-            <SettingsRow label="音频可视化" description="播放页与导出的 MV 显示频谱柱状图（开启后起播与导出略慢；勾选 MV 无控件导出时不含）">
-              <ToggleSwitch checked={settings.audioVisualizer} onChange={() => setAppSettings({ audioVisualizer: !settings.audioVisualizer })} />
-            </SettingsRow>
-            <SettingsRow label="歌词显示" description="播放页自动显示歌词">
-              <ToggleSwitch checked={settings.showLyrics} onChange={() => setAppSettings({ showLyrics: !settings.showLyrics })} />
-            </SettingsRow>
-            <SettingsRow label="歌词双语" description="歌词行下方显示译文（仅网易云源提供翻译）">
-              <ToggleSwitch checked={settings.lyricBilingual} onChange={() => setAppSettings({ lyricBilingual: !settings.lyricBilingual })} />
-            </SettingsRow>
-          </SettingsGroup>
-
           <SettingsGroup title="歌单云同步" icon={<Cloud size={20} />}>
             <SettingsRow label="WebDAV 地址">
               <input
@@ -807,97 +939,7 @@ export default function Settings() {
             </div>
           </SettingsGroup>
 
-
-
-          {/*
-            v1.4.13-pre11：「下载」从左侧移到右侧。
-            AI 连接配置收进二级菜单后左栏比右栏高 15%，超过两栏平衡的 10% 上限；
-            下载组约 300px，移过来正好补平。
-          */}
-          <SettingsGroup title="下载" icon={<Download size={20} />}>
-            <SettingsRow label="下载目录">
-              <div className="settings-path">
-                <span>{settings.downloadDir}</span>
-                <button type="button" onClick={changeDownloadDir}>
-                  <FolderOpen size={14} />
-                  更改
-                </button>
-              </div>
-            </SettingsRow>
-            <SettingsRow label="下载音质">
-              <StyledSelect
-                value={settings.downloadQuality}
-                onChange={(downloadQuality) => setAppSettings({ downloadQuality: downloadQuality as AppSettings['downloadQuality'] })}
-                options={['标准', '高品质', '无损']}
-              />
-            </SettingsRow>
-            <SettingsRow label="默认下载格式" description="音频仅含声音，视频含画面+声音">
-              <SegmentedControl
-                options={[
-                  { value: 'audio' as DownloadFormat, label: '音频' },
-                  { value: 'video' as DownloadFormat, label: '视频' },
-                ]}
-                value={settings.downloadFormat}
-                onChange={(downloadFormat) => setAppSettings({ downloadFormat })}
-              />
-            </SettingsRow>
-            <SettingsRow label="打开目录" description="在文件管理器中打开下载目录">
-              <button type="button" onClick={() => platform.download?.openDownloadDir?.(settings.downloadDir)}>
-                <FolderOpen size={14} />
-                打开
-              </button>
-            </SettingsRow>
-            {isMvExportSupported() && (
-              <>
-                <SettingsRow label="MV 导出水印" description="导出播放界面 MV 时在画面角落加 BiliMusic 角标">
-                  <ToggleSwitch checked={settings.mvWatermark} onChange={() => setAppSettings({ mvWatermark: !settings.mvWatermark })} />
-                </SettingsRow>
-                {/* v1.4.9-pre3 无控件导出：只留封面、标题歌手、歌词与水印，隐藏进度条/时间/播放按钮/音量/循环；v1.4.10-pre1 起连频谱柱状图一并隐藏 */}
-                <SettingsRow label="MV 无控件导出" description="导出时隐藏播放控件与频谱柱状图，只保留封面、歌曲信息与歌词（纯净成片）">
-                  <ToggleSwitch checked={settings.mvCleanExport} onChange={() => setAppSettings({ mvCleanExport: !settings.mvCleanExport })} />
-                </SettingsRow>
-                <SettingsRow label="MV 导出流畅度" description="关键帧密度：档位越高画面越流畅，导出越慢、临时占用越大">
-                  <select
-                    className="settings-select"
-                    value={settings.mvSmoothness}
-                    onChange={(e) => setAppSettings({ mvSmoothness: e.target.value as typeof settings.mvSmoothness })}
-                  >
-                    <option value="快速">快速（0.15 秒/帧）</option>
-                    <option value="标准">标准（0.1 秒/帧）</option>
-                    <option value="流畅">流畅（0.05 秒/帧）</option>
-                    <option value="极致">极致（0.03 秒/帧）</option>
-                  </select>
-                </SettingsRow>
-              </>
-            )}
-          </SettingsGroup>
-
-
-
-        </div>
-
-
-
-
-
-        <div className="settings-column">
-
-
-
-
-
-          {/*
-            v1.4.13-pre12：歌单云同步与歌单迁移一起移到右侧。
-            「代理」「保存与测试」移入 AI 配置面板后右栏变矮 13.5%，需要补回；
-            两者同属「歌单搬运」，既有测试也钉住了它们必须同栏。
-          */}
-
-
-
-          {/* v1.4.14-pre10（用户第 1 项）：歌单迁移从左侧移到右侧。
-              实测左栏 1855px / 右栏 1597px，差 13.9% 超过 10% 上限；
-              迁移组仅 112px，移过来正好补平（左 1720 / 右 1734，差 0.8%）。
-              与云同步仍同属「歌单数据搬运」，只是分列两侧——语义未变。 */}
+          {/* v1.4.20 修订：歌单迁移移回左栏与歌单云同步相邻；两栏实测 2060 / 2076（差 0.77%） */}
           <SettingsGroup title="歌单迁移" icon={<FileDown size={20} />}>
             <div className="settings-actions settings-actions--stacked">
               <button type="button" onClick={exportPlaylists}>
@@ -918,106 +960,6 @@ export default function Settings() {
               {playlistTransferMessage && <span>{playlistTransferMessage}</span>}
             </div>
           </SettingsGroup>
-
-          {/* v1.4.11-pre3 AI 底座：Provider 配置。密钥不写注册表、经 safeStorage 加密落盘，
-              并随「导出全部数据」一并导出。
-              放在右栏首位：组内 5 行，最小窗口下也落在首屏内。
-              v1.4.11-pre4：不再静默隐藏——能力缺失时显示一行原因，
-              否则 OTA 渲染补丁把渲染层锁旧版时，用户只会看到「设置里没有 AI」而无从排查。 */}
-          {!isAiSupported() ? (
-            <SettingsGroup title="AI 助手" icon={<Sparkles size={20} />}>
-              <SettingsRow label="不可用" stacked description={aiUnsupportedReason()}>
-                <span style={{ fontSize: 12, opacity: 0.7 }}>AI 配置需要桌面端主进程支持</span>
-              </SettingsRow>
-            </SettingsGroup>
-          ) : (
-            <SettingsGroup title="AI 助手" icon={<Sparkles size={20} />}>
-              {/*
-                v1.4.14-pre4「AI 设置抽屉化」。
-
-                旧版这里静态 4 行（推荐方式 / 标题清洗 / 画像与人设 / AI 连接），
-                看着没超限；但两个子面板通过 Row(...) 注入的行不进静态标签，
-                默认态真实渲染 7 行（正好顶上限），生成歌单/画像预览后到 9 行。
-                测试只数静态 <SettingsRow>，所以一直是绿的——检测口径与真实观感脱节。
-
-                现在：配置全部收进 AiSettingsSheet（推荐 / 画像 / 清洗 / 连接 四个分区），
-                分组只留三个高频入口——
-                  智能歌单（生成）、听歌画像（生成）、AI 设置（抽屉）。
-                生成入口刻意留在组内：它们是功能入口不是配置，藏进抽屉等于把主功能埋掉。
-                行数：默认 3 行，歌单预览 / 画像结果各 +1，最坏 5 行（上限 7，留 2 行缓冲）。
-              */}
-              <AiPlaylistPanel config={aiConfig} Row={SettingsRow} />
-              <AiPortraitPanel config={aiConfig} Row={SettingsRow} resetSignal={playStatsResetSignal} />
-              <SettingsRow label="AI 设置" description={aiSettingsSummary}>
-                <ActionButton onClick={() => setAiSettingsOpen(true)}>打开设置</ActionButton>
-              </SettingsRow>
-            </SettingsGroup>
-          )}
-
-          {/*
-            v1.4.13-pre11（用户第 4 项）：用量与费用独立成组。
-            DeepSeek 的金额只有在区分「命中缓存 / 未命中缓存」之后才算得准
-            （缓存命中价约为未命中的 1/10），所以这里把三段分开显示。
-            同时把右栏高度补回来——AI 连接配置收进二级菜单后两栏差 15%。
-          */}
-          {isAiSupported() && (
-            <SettingsGroup title="AI 用量" icon={<Sparkles size={20} />}>
-              <SettingsRow
-                label="本月消耗"
-                stacked
-                description={aiConfig.source === 'workbuddy'
-                  ? 'WorkBuddy 按积分计费；积分来自上游回传，未提供时不计'
-                  : 'token 为估算值（字符数/3）；金额按内置单价估算，非账单'}
-              >
-                <span style={{ fontSize: 12, opacity: 0.8 }}>{usageText}</span>
-              </SettingsRow>
-              <SettingsRow label="输入明细" description="命中缓存的输入单价约为未命中的 1/10，分开记才不会高估">
-                <span style={{ fontSize: 12, opacity: 0.75 }}>
-                  {(() => {
-                    const u = loadUsage()
-                    if (!u.calls) return '暂无数据'
-                    return '缓存命中 ' + u.cacheHitTokens.toLocaleString()
-                      + ' · 未命中 ' + u.cacheMissTokens.toLocaleString()
-                      + ' · 输出 ' + u.outputTokens.toLocaleString()
-                  })()}
-                </span>
-              </SettingsRow>
-              {/*
-                v1.4.13-pre13（用户要求）：金额、积分、刷新合并成一行。
-                拆成三行时右栏比左栏高 14.6%（脚本已修正口径后实测），
-                合并后省下约 220px。
-              */}
-              <SettingsRow
-                label="费用与积分"
-                description="金额按内置单价估算（非账单）；积分由上游回传，未提供时不计"
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 12, opacity: 0.85 }}>
-                    {(() => {
-                      const u = loadUsage()
-                      if (!u.calls) return '金额：暂无数据'
-                      const cost = estimateCostYuan(u)
-                      return '金额：' + (cost === null ? '不适用' : '约 ¥' + cost.toFixed(2))
-                    })()}
-                  </span>
-                  <span style={{ fontSize: 12, opacity: 0.85 }}>
-                    {(() => {
-                      const u = loadUsage()
-                      return '积分：' + (u.wbCredits > 0 ? u.wbCredits.toFixed(2) : '本月未消耗')
-                    })()}
-                  </span>
-                  <ActionButton onClick={() => setUsageText(formatUsage(loadUsage()))}>刷新</ActionButton>
-                </div>
-              </SettingsRow>
-            </SettingsGroup>
-          )}
-
-
-
-
-
-        
-          <McpAccessGroup />
 
           {!isNativeApp() && (
             <SettingsGroup title="桌面歌词" icon={<AlignLeft size={20} />}>
@@ -1101,6 +1043,37 @@ export default function Settings() {
               </SettingsRow>
             </SettingsGroup>
           )}
+
+          {/* v1.4.20 修订：播放页移到右栏（与桌面歌词同为显示项）；两栏实测 2060 / 2076（差 0.77%） */}
+          <SettingsGroup title="播放页" icon={<Monitor size={20} />}>
+            {/*
+              v1.4.11-pre3 修正：封面取景原先排在「播放页」组末尾，实测在 1280×720 及更矮窗口下
+              落在首屏之外（top=665 / 容器可视高 603），用户报障「设置里找不到」。移到组首，
+              让它在最小窗口下也位于首屏内；组内其余顺序不变。
+              播放页与 MV 导出共用同一设置，保证成片与屏幕观感一致。
+            */}
+            <SettingsRow label="封面显示方式" description="播放页与导出的 MV 共用：裁剪铺满方框 / 保持原比例完整显示 / 拉伸填满（变形）">
+              <select
+                className="settings-select"
+                value={settings.coverFit}
+                onChange={(e) => setAppSettings({ coverFit: e.target.value as typeof settings.coverFit })}
+              >
+                <option value="cover">裁剪（铺满方框）</option>
+                <option value="contain">保持原比例（可能留白）</option>
+                <option value="fill">拉伸（填满，会变形）</option>
+              </select>
+            </SettingsRow>
+            <SettingsRow label="音频可视化" description="播放页与导出的 MV 显示频谱柱状图（开启后起播与导出略慢；勾选 MV 无控件导出时不含）">
+              <ToggleSwitch checked={settings.audioVisualizer} onChange={() => setAppSettings({ audioVisualizer: !settings.audioVisualizer })} />
+            </SettingsRow>
+            <SettingsRow label="歌词显示" description="播放页自动显示歌词">
+              <ToggleSwitch checked={settings.showLyrics} onChange={() => setAppSettings({ showLyrics: !settings.showLyrics })} />
+            </SettingsRow>
+            <SettingsRow label="歌词双语" description="歌词行下方显示译文（仅网易云源提供翻译）">
+              <ToggleSwitch checked={settings.lyricBilingual} onChange={() => setAppSettings({ lyricBilingual: !settings.lyricBilingual })} />
+            </SettingsRow>
+          </SettingsGroup>
+
 
         </div>
 

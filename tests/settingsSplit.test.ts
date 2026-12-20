@@ -129,10 +129,11 @@ const MEASURED_GROUP_HEIGHT: Record<string, number> = {
  * v1.4.20 外置分组组件（组件内部自带 SettingsGroup，不在 Settings.tsx 写 title）。
  * 配平必须把它们在源码里的出现次数也算上——v1.4.20 首发时「MCP 接入」实测 686px
  * 全堆在右栏（右 2490 / 左 1923，差 22.8%），旧口径漏算它导致测试仍然全绿。
+ * 修订二：手动配置 JSON 收进弹窗后 MCP 接入 = 407px（686 - 279 的配置块）。
  * StartupGuideGroup 挂 settings-span 通栏，不属于任何一栏，不在此表内。
  */
 const COMPONENT_GROUP_HEIGHT: Record<string, number> = {
-  McpAccessGroup: 686,
+  McpAccessGroup: 407,
 }
 
 /**
@@ -275,9 +276,12 @@ describe('设置页「播放」板块拆分（v1.4.9-pre4）', () => {
    * 所以移动板块不需要重测。新增板块若不在表里，测试直接失败并要求补测——
    * 这正是上一轮漏掉的动作。
    */
-  /* v1.4.20 修订：新增「MCP 接入」后右栏 2490 / 左栏 1923（差 22.8%），用户报「未配平」。
-   * 把「播放页」移回左栏后：左 2297 / 右 2117（差 7.8%）；本断言同时计入外置组件分组。 */
-  it('左右两栏实测高度差不超过 10%（真机高度表，非估算）', () => {
+  /* v1.4.20 修订二（用户要求 ≤1%）：
+   *   - MCP 手动配置 JSON 收进弹窗：MCP 接入 686 → 407；
+   *   - 按 1280–1920 各宽度实测高度穷举分栏：左＝外观/下载/AI 助手/AI 用量/MCP 接入，
+   *     右＝播放/歌单云同步/歌单迁移/桌面歌词/播放页；
+   *   - 1730 视口实测左 2070 / 右 2065，差 0.24%；1280 视口实测 2176 / 2172，差 0.18%。断言收紧到 1%。 */
+  it('左右两栏实测高度差不超过 1%（真机高度表，非估算）', () => {
     const { left, right } = columns()
     const leftH = measuredHeight(left)
     const rightH = measuredHeight(right)
@@ -286,28 +290,35 @@ describe('设置页「播放」板块拆分（v1.4.9-pre4）', () => {
     const diffRatio = Math.abs(leftH - rightH) / Math.max(leftH, rightH)
     expect(
       diffRatio,
-      `左栏约 ${leftH}px / 右栏约 ${rightH}px，相差 ${(diffRatio * 100).toFixed(1)}%`,
-    ).toBeLessThanOrEqual(0.1)
+      `左栏约 ${leftH}px / 右栏约 ${rightH}px，相差 ${(diffRatio * 100).toFixed(2)}%`,
+    ).toBeLessThanOrEqual(0.01)
   })
 
   /*
-   * v1.4.14-pre10（用户第 1 项）：歌单迁移从左侧移到右侧。
-   *
-   * 原断言要求云同步与迁移同栏。真机实测（Electron 加载 dist，1728×1032 视口）：
-   * 迁移留在左栏时 左 1855 / 右 1597，差 13.9%——用户报的「未配平」属实，
-   * 而当时这条断言与高度断言都是绿的，说明静态估算口径不可信。
-   * 迁移组仅 112px，右移后实测 左 1719 / 右 1733，差 0.8%。
-   *
-   * 语义未变：两者仍同属「歌单数据搬运」，只是分列两侧。
+   * v1.4.20 修订二：为在 1280–1920 各宽度都压到 1% 以内，按实测高度穷举后
+   * 把「播放」「歌单云同步」「歌单迁移」「桌面歌词」「播放页」放在右栏，
+   * 歌单云同步与歌单迁移仍相邻（歌单搬运）。
    */
-  it('云同步与歌单迁移分列两侧（为配平），但都仍在设置页', () => {
-    const { left, right } = columns()
-    const syncInLeft = left.includes('title="歌单云同步"')
-    const transferInLeft = left.includes('title="歌单迁移"')
-    const transferInRight = right.includes('title="歌单迁移"')
-    expect(syncInLeft).toBe(true)
-    expect(transferInRight).toBe(true)
-    expect(transferInLeft).toBe(false)
+  it('歌单云同步与歌单迁移同栏相邻（歌单搬运），都在右栏', () => {
+    const { right } = columns()
+    expect(right).toContain('title="歌单云同步"')
+    expect(right).toContain('title="歌单迁移"')
+  })
+
+  it('MCP 手动配置 JSON 收进弹窗，不再内联占用设置页高度', () => {
+    const extra = readFileSync(path.resolve(__dirname, '../src/components/SettingsExtraSections.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(extra).toContain('function McpConfigModal')
+    expect(extra).not.toContain('label="接入配置（手动）"')
+    expect(extra).toContain('查看手动配置')
+  })
+
+  it('设置页单列断点为 1240px（更窄的窗口直接单列，不出现失衡的两栏）', () => {
+    const css = readFileSync(path.resolve(__dirname, '../src/styles/index.css'), 'utf8').replace(/\r\n/g, '\n')
+    const media = css.indexOf('@media (max-width: 1240px)')
+    expect(media).toBeGreaterThan(-1)
+    const block = css.slice(media, css.indexOf('}', media) + 1)
+    expect(block).toMatch(/\.settings-grid/)
+    expect(block).toMatch(/grid-template-columns:\s*1fr/)
   })
 
   it('「启动与引导」保持横跨两栏（settings-span），不参与两栏配平', () => {

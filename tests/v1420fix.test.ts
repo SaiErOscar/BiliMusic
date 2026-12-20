@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseWinTaskResult, describeWinTaskError } from '../electron/autostartProtocol'
+import { extractRendererBuildTime } from '../electron/otaBuild'
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
 /** 剥掉注释，只对可执行代码做断言（注释里会写「不再用 schtasks」这类说明） */
@@ -70,13 +71,44 @@ describe('v1.4.20 修订：开机自启界面反馈', () => {
   })
 })
 
-describe('v1.4.20 修订：设置页两栏配平', () => {
+describe('v1.4.20 修订二：设置页两栏配平（≤1%）', () => {
   const settings = read('src/pages/Settings.tsx')
-  it('播放页分组位于左栏（第二个 settings-column 之前）', () => {
+  it('分栏：左＝外观/下载/AI/Agent，右＝播放/歌单/歌词/播放页', () => {
     const marker = '<div className="settings-column">'
-    const second = settings.indexOf(marker, settings.indexOf(marker) + 1)
-    const playPage = settings.indexOf('<SettingsGroup title="播放页"')
-    expect(playPage).toBeGreaterThan(-1)
-    expect(playPage).toBeLessThan(second)
+    const first = settings.indexOf(marker)
+    const second = settings.indexOf(marker, first + 1)
+    const left = settings.slice(first, second)
+    const right = settings.slice(second)
+    for (const t of ['外观', '下载', 'AI 助手', 'AI 用量']) {
+      expect(left, t).toContain('<SettingsGroup title="' + t + '"')
+      expect(right, t).not.toContain('<SettingsGroup title="' + t + '"')
+    }
+    expect(left).toContain('<McpAccessGroup')
+    for (const t of ['播放', '歌单云同步', '歌单迁移', '桌面歌词', '播放页']) {
+      expect(right, t).toContain('<SettingsGroup title="' + t + '"')
+    }
+  })
+})
+
+describe('v1.4.20 修订二：OTA 同版本重发不再被旧缓存覆盖', () => {
+  const ota = read('electron/otaUpdater.ts')
+  it('启动对账：同版本且包内渲染层更新时丢弃 OTA 缓存', () => {
+    expect(ota).toContain('rendererBuildTime(otaFile)')
+    expect(ota).toContain('rendererBuildTime(bundledRoot)')
+    expect(ota).toContain('bundledBuild > 0 && bundledBuild > otaBuild')
+    expect(ota).toContain('state.activeVersion === app.getVersion()')
+  })
+  it('同版本但清单指纹不同 → 视为可更新；暂存文件名带指纹避免覆盖 active', () => {
+    expect(ota).toContain('digest !== manifest.sha512')
+    expect(ota).toContain('const digestTag = manifest.sha512')
+    expect(ota).toContain('pendingName')
+  })
+  it('index.html 构建时间戳：vite 注入 + 主进程解析', () => {
+    const vite = read('vite.config.ts')
+    expect(vite).toContain('bilimusic-build')
+    expect(vite).toContain('transformIndexHtml')
+    expect(extractRendererBuildTime('<html><head><meta name="bilimusic-build" content="2026-12-20T00:00:00.000Z" /></head></html>')).toBe(Date.parse('2026-12-20T00:00:00.000Z'))
+    expect(extractRendererBuildTime('<html><head></head></html>')).toBe(0)
+    expect(extractRendererBuildTime('')).toBe(0)
   })
 })

@@ -7,6 +7,7 @@ import { emitUpdater, ulog } from './updaterBus'
 // v1.4.14-pre9：发布渠道规则抽到共享模块，与渲染层 assistantExecutor 用同一份，
 // 避免「主进程从 A 拉、渲染层查 B」的错位。这里 import 后再重新导出给既有调用方。
 import { isPrereleaseVersion, releaseBaseFor } from '../src/utils/releaseChannel'
+import { extractRendererBuildTime } from './otaBuild'
 
 // 渲染热补丁：从 GitHub Releases 下发 renderer-<version>.asar，校验后由 app:// 从可写沙箱加载。
 // 单文件 asar（桌面端 net.fetch 读 asar 内部已被现有打包路径证明可用），无需解压、原子可回滚。
@@ -110,6 +111,15 @@ function currentRendererVersion(): string {
   return state.activeVersion || app.getVersion()
 }
 
+/** 读某个渲染层根（包内 dist 目录或 OTA asar 路径）的构建时间戳；旧包没有标记 → 0 */
+function rendererBuildTime(root: string): number {
+  try {
+    return extractRendererBuildTime(fs.readFileSync(path.join(root, 'index.html'), 'utf8'))
+  } catch {
+    return 0
+  }
+}
+
 /**
  * 当前实际生效的版本号（v1.4.14-pre1 修复「OTA 热重载后版本号不更新」）。
  *
@@ -128,9 +138,21 @@ export function getEffectiveVersion(): string {
 export function rendererUpdateAvailable(manifest: OtaManifest, appVersion: string): boolean {
   if (!otaRoot) return false
   if (state.failedVersions.includes(manifest.rendererVersion)) return false
-  if (!semverGt(manifest.rendererVersion, currentRendererVersion())) return false
   if (semverGt(manifest.minShellVersion || '0.0.0', appVersion)) return false
-  return true
+  if (semverGt(manifest.rendererVersion, currentRendererVersion())) return true
+  // v1.4.20 修订：同版本号重发——清单与已生效 OTA 包的 sha512 不同，说明是修订后的新渲染层
+  if (manifest.rendererVersion === currentRendererVersion() && state.activeFile) {
+    try {
+      const p = path.join(otaRoot, state.activeFile)
+      if (fs.existsSync(p)) {
+        const digest = crypto.createHash('sha512').update(fs.readFileSync(p)).digest('base64')
+        return digest !== manifest.sha512
+      }
+    } catch {
+      /* 读不到当前 OTA 包时不判为可更新 */
+    }
+  }
+  return false
 }
 
 export async function fetchManifest(): Promise<OtaManifest | null> {
@@ -175,13 +197,17 @@ export async function stageRendererUpdate(manifest: OtaManifest): Promise<void> 
     if (digest !== manifest.sha512) throw new Error('校验失败：渲染包指纹不匹配')
     ulog('renderer downloaded & sha512 ok:', manifest.file, `${(buf.length / 1048576).toFixed(2)}MB`)
 
-    const tmp = path.join(otaRoot, `${manifest.file}.tmp`)
-    const dest = path.join(otaRoot, manifest.file)
+    // v1.4.20 修订：待应用包用带指纹的文件名暂存，避免同版本重发时覆盖正在使用的 active asar
+    // （覆盖会让运行中的旧渲染层去新包里找旧 chunk 名而 404）。
+    const digestTag = manifest.sha512.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)
+    const pendingName = manifest.file.replace(/\.asar$/, `-${digestTag}.asar`)
+    const tmp = path.join(otaRoot, `${pendingName}.tmp`)
+    const dest = path.join(otaRoot, pendingName)
     await fsp.writeFile(tmp, buf)
     await fsp.rename(tmp, dest)
 
     state.pendingVersion = manifest.rendererVersion
-    state.pendingFile = manifest.file
+    state.pendingFile = pendingName
     writeState()
     emitUpdater({ type: 'renderer-ready-to-apply', version: manifest.rendererVersion })
   } finally {
@@ -221,6 +247,28 @@ function bootReconcile(): void {
     }
     writeState()
   }
+  // 0b) v1.4.20 修订：同版本号重发（版本相等，但包内渲染层比 OTA 缓存新）→ 丢弃 OTA 缓存，回退包内 dist。
+  //     旧 OTA 包没有构建时间戳（视为 0），新安装包（带时间戳）会把它清掉；否则新安装包里的
+  //     修复会被旧 OTA asar 盖住（1.4.20 重发时用户仍看到旧设置页的根因）。
+  if (state.activeVersion && state.activeVersion === app.getVersion() && state.activeFile) {
+    try {
+      const otaFile = path.join(otaRoot, state.activeFile)
+      if (fs.existsSync(otaFile)) {
+        const otaBuild = rendererBuildTime(otaFile)
+        const bundledBuild = rendererBuildTime(bundledRoot)
+        if (bundledBuild > 0 && bundledBuild > otaBuild) {
+          ulog('drop stale OTA renderer (same version, bundled newer):', state.activeVersion, otaBuild, '<', bundledBuild)
+          try { fs.rmSync(otaFile, { force: true }) } catch { /* ignore */ }
+          state.activeVersion = null
+          state.activeFile = null
+          state.verified = false
+          writeState()
+        }
+      }
+    } catch {
+      /* 读不到时间戳时保留现状 */
+    }
+  }
   // 1) 上次 active 未确认 ready → 视为坏包，删除、加入黑名单、回退包内 dist
   if (state.activeVersion && !state.verified) {
     ulog('rollback unverified renderer (asar serving may have failed):', state.activeVersion)
@@ -242,9 +290,14 @@ function bootReconcile(): void {
   // 2) 有已下载 pending → 本次启动套用为 active（待 ready 心跳确认）
   if (state.pendingVersion && state.pendingFile) {
     if (!state.failedVersions.includes(state.pendingVersion) && fs.existsSync(path.join(otaRoot, state.pendingFile))) {
+      const prevFile = state.activeFile
       state.activeVersion = state.pendingVersion
       state.activeFile = state.pendingFile
       state.verified = false
+      // 换了新文件后清掉旧 active 包（同版本重发时旧包文件名为 renderer-1.4.20.asar）
+      if (prevFile && prevFile !== state.pendingFile) {
+        try { fs.rmSync(path.join(otaRoot, prevFile), { force: true }) } catch { /* ignore */ }
+      }
     }
     state.pendingVersion = null
     state.pendingFile = null
@@ -269,11 +322,15 @@ export function markRendererVerified(): void {
 function applyNow(): void {
   if (!otaRoot || !state.pendingVersion || !state.pendingFile) return
   if (!fs.existsSync(path.join(otaRoot, state.pendingFile))) return
+  const prevFile = state.activeFile
   state.activeVersion = state.pendingVersion
   state.activeFile = state.pendingFile
   state.verified = false
   state.pendingVersion = null
   state.pendingFile = null
+  if (prevFile && prevFile !== state.activeFile) {
+    try { fs.rmSync(path.join(otaRoot, prevFile), { force: true }) } catch { /* ignore */ }
+  }
   writeState()
   // v1.4.14-pre1：先把新版本号推给界面再重载。重载后渲染层重新挂载也会拉一次，
   // 但若重载失败或用户正停在设置页，这条事件能保证版本号当场就变。

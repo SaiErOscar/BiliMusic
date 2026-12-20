@@ -3970,7 +3970,8 @@ body {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 980px) {
+/* v1.4.20 修订二：窗口窄于 1240px 时设置页直接单列——两栏在 1100–1222 宽度下会因描述换行失衡超过 1% */
+@media (max-width: 1240px) {
   .settings-grid {
     grid-template-columns: 1fr;
   }
