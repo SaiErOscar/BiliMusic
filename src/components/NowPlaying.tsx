@@ -98,7 +98,8 @@ export default function NowPlaying() {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [expanded, close])
+    // fullscreen 必须进依赖：否则监听器闭包里的 handleClose 永远拿到全屏前的 false
+  }, [expanded, close, fullscreen])
 
   useEffect(() => {
     const shell = platform.shell

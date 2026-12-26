@@ -4,6 +4,7 @@ import { readFileSync } from 'fs'
 
 const lyricsSrc = readFileSync('src/services/lyrics.ts', 'utf8')
 const apiSrc = readFileSync('electron/lyricsApi.ts', 'utf8')
+const preloadSrc = readFileSync('electron/preload.cjs', 'utf8')
 
 describe('v1.4.21-pre1：歌词多源自动匹配', () => {
   it('自动匹配按 QQ → 网易 → LRCLIB 多源补搜，不再只走单源', () => {
@@ -19,6 +20,14 @@ describe('v1.4.21-pre1：歌词多源自动匹配', () => {
   it('取词把 QQ songmid 传给主进程，走官方接口', () => {
     expect(lyricsSrc).toContain('oiGetLyric(candidate.songId, candidate.mid)')
     expect(lyricsSrc).toContain("api.get(id, 'lrc', candidateMid || undefined)")
+    // preload 是渲染层到主进程的桥：漏传第三个参数会让官方取词永远走不到
+    expect(preloadSrc).toContain("get: (id, format, mid) =>")
+    expect(preloadSrc).toContain("ipcRenderer.invoke('lyrics:get', id, format, mid)")
+  })
+
+  it('自动匹配按候选来源分派取词（网易/LRCLIB 不再误发 QQ 接口）', () => {
+    expect(lyricsSrc).toContain('const { content, translation } = await getLyricContent(candidate)')
+    expect(lyricsSrc).not.toContain('const { content, translation } = await oiGetLyric(candidate.songId, candidate.mid)')
   })
 
   it('主进程优先 QQ 官方搜索/取词，OIAPI 兜底并兼容 data.items', () => {

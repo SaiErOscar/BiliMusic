@@ -71,9 +71,9 @@ const lyricsApi = {
   search: (keyword, page, limit) =>
     ipcRenderer.invoke('lyrics:search', keyword, page, limit),
 
-  // 获取指定歌曲的 LRC 歌词
-  get: (id, format) =>
-    ipcRenderer.invoke('lyrics:get', id, format),
+  // 获取指定歌曲的 LRC 歌词（v1.4.21：mid 为 QQ 官方取词用的 songmid，缺省走 OIAPI）
+  get: (id, format, mid) =>
+    ipcRenderer.invoke('lyrics:get', id, format, mid),
 
   // v1.3.7 手动匹配多源：网易云（offset 翻页）
   searchNetease: (keyword, offset, limit) =>

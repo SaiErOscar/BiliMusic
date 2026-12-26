@@ -292,6 +292,8 @@ export function useMiniWindowSync() {
         player.setRepeatMode(order[(idx + 1) % order.length])
       }
     })
+    // 命令回调要读最新的 player（尤其 toggle-mute 要读当前 isMuted），
+    // 空依赖会把首次渲染的 player 闭包固化，导致静音后再点无法取消静音。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [player])
 }
