@@ -702,6 +702,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             const { clearAudioUrlCache } = await import('@/services/bilibiliApi')
             clearAudioUrlCache()
           }
+          // 线路探测失败不会带 403 文案，但缓存里的地址同样可能已失效/全是坏节点；
+          // 清掉本曲缓存，保证下一次点播放或重试真正重新取 playurl，而不是反复重放同一批坏线路。
+          if (currentTrack && !currentTrack.localPath) {
+            const { deleteCachedAudioSource } = await import('@/services/bilibiliApi')
+            deleteCachedAudioSource(currentTrack.bvid || currentTrack.id)
+          }
         }
       } finally {
         if (!cancelled) setLoadingAudio(false)
@@ -815,7 +821,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // 用户点播放没有任何反应也拿不到原因。改为校验起播，失败给提示并重取线路。
       const audio = audioRef.current
       if (!audio) return
+      const trackId = currentTrack.id
       void startPlaybackAndVerify(audio).then((res) => {
+        // 等待起播校验期间被暂停/切歌：本次结果作废，不能用「播放中」覆盖 pause
+        // 或触发 retryPlayback 把新切换的曲目重新加载一遍
+        if (!shouldAutoplayRef.current || currentTrackRef.current?.id !== trackId) return
         if (res.ok) {
           setIsPlaying(true)
           return
@@ -1210,8 +1220,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         shouldAutoplayRef.current = true
         const audio = audioRef.current
         if (!audio) return
+        const trackId = currentTrackRef.current.id
         // v1.4.21-pre2：与 togglePlay 同一口径——起播校验失败不得谎报正在播放。
         void startPlaybackAndVerify(audio).then((res) => {
+          if (!shouldAutoplayRef.current || currentTrackRef.current?.id !== trackId) return
           if (res.ok) { setIsPlaying(true); return }
           if (res.reason === 'cancelled') return
           setIsPlaying(false)
