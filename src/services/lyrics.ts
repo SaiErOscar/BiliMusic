@@ -578,7 +578,11 @@ async function searchBestCandidate(track: Track): Promise<LyricCandidate | null>
   const searchers = [oiSearch, neteaseSearch, lrclibSearch]
   outer: for (const search of searchers) {
     for (const q of queries) {
-      const rows = await search(q as never, 10 as never)
+      // neteaseSearch 的第二参是 offset（翻页起点），不能像其它源那样传 limit=10，
+      // 否则自动匹配会从第 11 条开始取，漏掉最匹配的前 10 条。
+      const rows = search === neteaseSearch
+        ? await neteaseSearch(q, 0, 10)
+        : await search(q as never, 10 as never)
       for (const row of rows) if (!seen.has(row.id)) seen.set(row.id, row)
       if (seen.size >= 24) break outer
     }
@@ -849,7 +853,8 @@ export async function getLyricForTrack(track: Track): Promise<LyricResult | null
   const candidate = await searchBestCandidate(track)
   if (!candidate) { cacheMiss(track.id); return null }
 
-  const { content, translation } = await oiGetLyric(candidate.songId, candidate.mid)
+  // 按候选来源分派取词：QQ 走官方接口（带 songmid）并经 OIAPI 兜底，网易 / LRCLIB 走各自源
+  const { content, translation } = await getLyricContent(candidate)
   const result = lyricToResult(candidate, content, translation)
   if (!result) { cacheMiss(track.id); return null }
 

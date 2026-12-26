@@ -16,6 +16,8 @@ describe('v1.4.21-pre1：退出播放页恢复窗口大小', () => {
     expect(np).toContain('if (fullscreen) platform.shell?.toggleFullscreen?.()')
     expect(np).toContain("if (e.key === 'Escape') handleClose()")
     expect(np).toContain('onClick={handleClose}')
+    // Esc 监听必须随 fullscreen 重新绑定，否则闭包里的 fullscreen 永远是 false
+    expect(np).toContain('}, [expanded, close, fullscreen])')
   })
 })
 
@@ -31,6 +33,10 @@ describe('v1.4.21-pre1：卡顿底层优化', () => {
     expect(sy).toContain('updateMiniProgress?.(progress, duration)')
     expect(mini).toContain("ipcMain.on('mini:progress'")
     expect(sy).toContain('不进完整状态的依赖')
+  })
+  it('歌词窗命令回调随 player 更新，静音后可再点取消', () => {
+    expect(sy).toContain('}, [player])')
+    expect(sy).toMatch(/player\.setIsMuted\(!player\.isMuted\)/)
   })
 })
 
