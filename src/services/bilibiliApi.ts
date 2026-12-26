@@ -555,6 +555,10 @@ export function clearAudioUrlCache(): void {
   audioUrlCache.clear()
 }
 
+export function deleteCachedAudioSource(bvid: string): void {
+  audioUrlCache.delete(bvid)
+}
+
 // ===== 热门/推荐 =====
 
 export interface PopularVideo {
