@@ -5,6 +5,31 @@
 
 ---
 
+## v1.4.22 — 六项根因修复：歌词、全屏、静音、重试与起播竞态
+
+**发布日期：2026-12-27**
+
+> 接续 v1.4.21 的稳定性修复，把上线后排查出的六处缺陷一次修完。
+
+### 修复
+
+- **QQ 官方取词失效**：preload 转发 `lyricsApi.get` 时漏传第三个参数 `mid`，主进程只能退回慢速 OIAPI。已补齐透传。
+- **自动匹配取词串源**：网易 / LRCLIB 候选的 ID 被发给 QQ 的 OIAPI，会拿到错误歌词或缓存 24 小时空结果；网易搜索还把 `limit=10` 传成了 `offset`。现在按候选来源分派取词，网易搜索改为 `offset=0, limit=10`。
+- **全屏下 Esc 收不起播放页**：Esc 监听的依赖缺 `fullscreen`，闭包里的 `handleClose` 一直读到进入全屏前的 `false`。已加入依赖。
+- **桌面歌词窗静音后无法取消**：命令回调只注册一次，`toggle-mute` 读的是首次渲染的 `isMuted`。回调改为随 `player` 更新。
+- **全部线路失败后重试无效**：逐线路探测失败返回的是「线路不可用」「起播被拒绝」而非 403，旧逻辑不清缓存。现在全线路失败时清掉当前曲目缓存，下次重试真正重新取 playurl。
+- **异步起播校验竞态**：`togglePlay` 与系统媒体键路径在等待起播校验期间若用户暂停或切歌，旧回调仍会把 `isPlaying` 翻回 `true` 甚至触发重试。现在用 `shouldAutoplayRef` 与 `trackId` 作废旧结果。
+
+### 测试
+
+- 新增 `tests/lyricsAutoSource.test.ts`（2 项）与 `tests/v1421retry.test.ts`（3 项），`tests/v1421fix.test.ts`、`tests/v1421lyrics.test.ts` 补回归断言；全量 92 文件 / 1728 项通过。
+
+### 其他
+
+- 仓库新增 `LICENSE-NO-CLAUDE`（MIT + No Claude，MITNC-1.0）许可证文件。
+
+---
+
 ## v1.4.20 — 收官：MCP 外部接入、内置 Wiki、关于项目、计划自启、新手引导
 
 **发布日期：2026-12-18**
