@@ -312,6 +312,17 @@ async fn download_inner(app: &AppHandle, core: &Core) -> Result<(), String> {
     let target = downloaded_path(&core.data_dir);
     let tmp = dir.join(format!("{}.tmp", exe_name()));
     std::fs::write(&tmp, &bin).map_err(|e| format!("写入 ffmpeg 失败：{}", e))?;
+    // 与 Electron 版一致：Unix 下写盘后默认 0644，不加可执行位会导致 spawn ffmpeg 直接 PermissionDenied
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&tmp)
+            .map_err(|e| format!("设置 ffmpeg 可执行权限失败：{}", e))?
+            .permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&tmp, perms)
+            .map_err(|e| format!("设置 ffmpeg 可执行权限失败：{}", e))?;
+    }
     if target.exists() {
         let _ = std::fs::remove_file(&target);
     }
