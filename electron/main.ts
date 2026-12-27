@@ -21,6 +21,7 @@ import { registerMvExportHandlers, killMvExportChildren } from './mvExport'
 import { registerMcpHandlers, stopMcpServer } from './mcpServer'
 import { registerAutoStartHandlers } from './autostart'
 import { registerMediaKeysIpc, setMediaKeysFeatureSwitch, unregisterAllMediaKeys } from './mediaKeys'
+import { registerFfmpegHandlers, killFfmpegDownloads } from './ffmpeg'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -912,6 +913,8 @@ app.whenReady().then(() => {
   // v1.4.15 歌单 M3U 导出/导入（系统文件对话框 + 文本搬运）
   registerPlaylistFileHandlers()
   registerLocalMusicHandlers()
+  // 按需版 ffmpeg 管理：状态 / 下载 / 检测 PATH / 重置（IPC 由 preload 的 ffmpegApi 调用）
+  registerFfmpegHandlers()
   // 本地音频流协议（须在 app ready 之后、窗口加载之前）
   registerLocalAudioProtocol()
   // v1.4.13-pre14 原生确认框：渲染层不再用 window.confirm，改由主进程弹系统对话框
@@ -1003,6 +1006,7 @@ app.on('will-quit', (event) => {
   try {
     killAllChildren()
     killMvExportChildren()
+    killFfmpegDownloads()
     unregisterAllMediaKeys()
   } catch (err) {
     console.log('[quit] 子进程清理异常：', err instanceof Error ? err.message : String(err))

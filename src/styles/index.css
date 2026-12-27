@@ -7446,6 +7446,30 @@ span.eq-preset {
   color: #fff;
 }
 .about-btn--primary:hover { background: #e92f56; }
+/* v1.4.22+ 按需版 ffmpeg 管理弹窗（复用 about-modal 外壳） */
+.ffmpeg-modal { width: min(580px, calc(100vw - 40px)); }
+.ffmpeg-modal .about-modal__head h2 { display: flex; align-items: center; gap: 8px; }
+.ffmpeg-status { display: flex; flex-direction: column; gap: 8px; }
+.ffmpeg-status__row { display: flex; gap: 12px; font-size: 13px; line-height: 1.5; }
+.ffmpeg-status__row > span { flex: 0 0 52px; color: var(--color-muted-foreground); }
+.ffmpeg-status__row > strong { font-weight: 600; word-break: break-all; color: var(--color-foreground); }
+.ffmpeg-status__row > strong.is-ready { color: #22a06b; }
+.ffmpeg-status__row > strong.is-missing { color: #d97706; }
+.ffmpeg-progress { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--color-muted-foreground); }
+.ffmpeg-progress__meta { display: flex; justify-content: space-between; gap: 12px; }
+.ffmpeg-progress__track { height: 8px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--color-border) 45%, transparent); }
+.ffmpeg-progress__fill { height: 100%; border-radius: inherit; background: #ff375f; transition: width 0.15s linear; }
+.ffmpeg-msg { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; line-height: 1.6; color: var(--color-muted-foreground); margin: 0; word-break: break-all; }
+.ffmpeg-msg svg { flex: 0 0 auto; margin-top: 2px; }
+.ffmpeg-msg--error { color: #d14343; }
+.ffmpeg-hint { font-size: 12px; line-height: 1.7; color: var(--color-muted-foreground); margin: 0; }
+.ffmpeg-modal .about-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+[data-theme="dark"] .ffmpeg-status__row > span,
+[data-theme="dark"] .ffmpeg-progress,
+[data-theme="dark"] .ffmpeg-msg,
+[data-theme="dark"] .ffmpeg-hint { color: rgba(255, 255, 255, 0.68); }
+[data-theme="dark"] .ffmpeg-status__row > strong { color: #fff; }
+[data-theme="dark"] .ffmpeg-msg--error { color: #ff6b6b; }
 .onboarding-modal { width: min(480px, calc(100vw - 40px)); }
 .onboarding-dots {
   display: flex;
@@ -7507,4 +7531,3 @@ span.eq-preset {
 .mcp-status { font-size: 12px; color: var(--color-muted-foreground); }
 .mcp-status--on { color: #34c759; font-weight: 700; }
 .mcp-hint { font-size: 12px; color: var(--color-muted-foreground); line-height: 1.6; }
-

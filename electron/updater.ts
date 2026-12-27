@@ -9,6 +9,7 @@ import {
   semverGt,
   stageRendererUpdate,
 } from './otaUpdater'
+import { isFfmpegManaged } from './ffmpeg'
 
 const RELEASES_URL = 'https://github.com/SaiErOscar/BiliMusic/releases/latest'
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
@@ -37,6 +38,14 @@ function loadAutoUpdater(): Promise<AutoUpdater> {
       const updater = (mod.default ?? mod).autoUpdater
       updater.autoDownload = true
       updater.autoInstallOnAppQuit = true
+      // v1.5.0：ffmpeg 双变体各自跟随自己的更新清单。
+      // bundled 读 latest.yml（默认）；按需版切到 'ondemand' channel，
+      // electron-updater 会改读 latest-ondemand.yml（CI 随 Release 一并发布，
+      // 描述 -ondemand 安装包）——按需版用户更新后仍是按需版，不会被换装成内置版。
+      if (isFfmpegManaged()) {
+        updater.channel = 'ondemand'
+        ulog('updater: channel=ondemand（按需 ffmpeg 版）')
+      }
       updater.on('update-available', (info) =>
         emitUpdater({
           type: 'available',

@@ -5,6 +5,28 @@
 
 ---
 
+## v1.5.0 — ffmpeg 按需下载 + Windows Rust（Tauri 2）版首发
+
+**发布日期：2026-12-27**
+
+> 本版同时提供 Electron 全平台「含 ffmpeg / 按需下载 ffmpeg」双变体，并新增 Windows Rust（Tauri 2）客户端（含 ffmpeg 与按需下载两个安装包）。
+
+### 新增
+
+- **ffmpeg 按需下载（Electron Windows / macOS / Linux）**：每个平台同时产出含 ffmpeg（命名不变）与按需下载（产物名带 `-ondemand`）两个安装包。按需版在「设置 → 关于 → ffmpeg 管理」二级弹窗中下载 ffmpeg（进度 + SHA-256 校验）或检测系统 PATH 中的 ffmpeg，并可重置；含 ffmpeg 的版本不显示该入口。下载源为 ffmpeg-static b6.1.1 静态构建。
+- **Windows Rust（Tauri 2）版**：主进程以 Rust 重写、渲染层复用 React；提供 `BiliMusic-Setup-1.5.0-x64-rust-ffmpeg.exe`（含 ffmpeg）与 `BiliMusic-Setup-1.5.0-x64-rust-ondemand.exe`（按需下载 ffmpeg）。覆盖窗口 / 托盘 / 单实例 / 自启 / 存储 / B 站接口与本地流式代理 / 扫码与网页登录 / 收藏 / 下载与 ffmpeg 合并 / 多源歌词 / 本地音乐与 `lm` 协议 / 桌面歌词窗 / 媒体键 / 系统字体 / 全局取色器 / 备份 / WebDAV / M3U / AI 配置 / 用户画像 / MCP / 检查更新。
+- **Rust 版应用内自动更新**：后台静默检查 GitHub 最新版，发现新版本自动下载**与当前变体匹配**的安装包（含 ffmpeg 版更新到含 ffmpeg 包，按需版更新到按需包），下载有进度显示，SHA-256 校验（GitHub asset digest）通过后点「重启并安装」即静默安装。
+- **数据与备份跨壳兼容**：Rust 版首次运行自动复制 Electron 版设置存储（主题 / 偏好等）；歌单、收藏按网页源隔离无法自动迁移，请在旧版导出 `.bmback` 后到 Rust 版导入——备份文件两个外壳完全兼容（含 B 站登录态）。
+- **Electron 双变体更新分流**：含 ffmpeg 版走 `latest.yml`；按需版切 `ondemand` channel 读 `latest-ondemand.yml`，更新后仍是按需版，不会被换装成内置版。
+- Rust 版暂未提供：MV 导出、WorkBuddy 账号来源。
+
+### 测试
+
+- Electron：`typecheck` / `lint`（0 error）/ `npm test`（93 文件、1761 项）/ `npm run build` 通过；新增 `tests/ffmpegOnDemand.test.ts` 33 项。
+- Rust：`cargo check` 通过；CI 在 windows-latest 上用 MSVC 构建两个 NSIS 安装包。
+
+---
+
 ## v1.4.22 — 六项根因修复：歌词、全屏、静音、重试与起播竞态
 
 **发布日期：2026-12-27**

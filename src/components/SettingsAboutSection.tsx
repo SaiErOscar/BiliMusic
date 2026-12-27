@@ -4,7 +4,7 @@
  * 从 Settings.tsx 抽出：CI 在 Windows 上以 CRLF 检出（每行多 1 字节），
  * 原文件在 LF 下刚好 <72KB、CRLF 下 72.45KB 触发体积守卫；抽出本分组留出余量。
  */
-import { Info, RefreshCw, BookOpen, HardDrive, Github, Trash2, Settings as SettingsIcon } from 'lucide-react'
+import { Info, RefreshCw, BookOpen, HardDrive, Github, Trash2, Settings as SettingsIcon, Film } from 'lucide-react'
 import { SettingsGroup, SettingsRow } from '@/pages/settingsControls'
 
 export interface SettingsAboutSectionProps {
@@ -18,6 +18,8 @@ export interface SettingsAboutSectionProps {
   onShowHelp: () => void
   onShowBackup: () => void
   onShowAboutProject: () => void
+  /** 按需版（managed）才传入：含 ffmpeg 的版本不显示「ffmpeg 管理」入口 */
+  onShowFfmpeg?: () => void
   onClearCache: () => void
 }
 
@@ -32,6 +34,7 @@ export function SettingsAboutSection({
   onShowHelp,
   onShowBackup,
   onShowAboutProject,
+  onShowFfmpeg,
   onClearCache,
 }: SettingsAboutSectionProps) {
   return (
@@ -66,6 +69,12 @@ export function SettingsAboutSection({
           <Github size={14} />
           关于项目
         </button>
+        {onShowFfmpeg && (
+          <button type="button" onClick={onShowFfmpeg}>
+            <Film size={14} />
+            ffmpeg 管理
+          </button>
+        )}
         <button type="button" onClick={onClearCache}>
           <Trash2 size={14} />
           清除缓存

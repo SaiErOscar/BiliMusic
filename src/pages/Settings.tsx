@@ -23,6 +23,7 @@ import { ActionButton, MusicHero, MusicPageShell } from '@/components/AppleMusic
 import HelpModal from '@/components/HelpModal'
 import BackupModal from '@/components/BackupModal'
 import AboutProjectModal from '@/components/AboutProjectModal'
+import FfmpegManagerModal from '@/components/FfmpegManagerModal'
 import OnboardingModal from '@/components/OnboardingModal'
 import { McpAccessGroup, StartupGuideGroup } from '@/components/SettingsExtraSections'
 import { SettingsAboutSection } from '@/components/SettingsAboutSection'
@@ -32,6 +33,7 @@ import AiPlaylistPanel from '@/components/AiPlaylistPanel'
 import AiPortraitPanel from '@/components/AiPortraitPanel'
 import AiSettingsSheet, { type AiSettingsTab } from '@/components/AiSettingsSheet'
 import { useTheme } from '@/hooks/useTheme'
+import { useFfmpegManaged } from '@/hooks/useFfmpegManaged'
 import { useAppSettings } from '@/hooks/useAppSettings'
 import { selectDownloadFolder } from '@/services/api'
 import { isMvExportSupported } from '@/services/mvExport'
@@ -351,6 +353,9 @@ export default function Settings() {
   // v1.4.20：关于项目 / 新手引导两个弹窗
   const [showAboutProject, setShowAboutProject] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  // 按需版（managed）才显示「ffmpeg 管理」入口；含 ffmpeg 的版本与移动端不显示
+  const [showFfmpeg, setShowFfmpeg] = useState(false)
+  const ffmpegManaged = useFfmpegManaged()
 
   // 鸿蒙端不提供更新能力，仅展示版本号
   const isHarmonyOS = platform.runtime?.platform === 'openharmony'
@@ -1108,6 +1113,7 @@ export default function Settings() {
             onShowHelp={() => setShowHelp(true)}
             onShowBackup={() => setShowBackup(true)}
             onShowAboutProject={() => setShowAboutProject(true)}
+            onShowFfmpeg={ffmpegManaged ? () => setShowFfmpeg(true) : undefined}
             onClearCache={() => {
               const n = clearNonCriticalCache()
               setCacheMsg(`已清除 ${n} 项歌词缓存`)
@@ -1400,8 +1406,8 @@ export default function Settings() {
     {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
     {showBackup && <BackupModal onClose={() => setShowBackup(false)} webdavConfigured={davConfigured} />}
     {showAboutProject && <AboutProjectModal onClose={() => setShowAboutProject(false)} />}
+    {showFfmpeg && <FfmpegManagerModal onClose={() => setShowFfmpeg(false)} />}
     {showOnboarding && <OnboardingModal onClose={() => setShowOnboarding(false)} />}
     </>
   )
 }
-

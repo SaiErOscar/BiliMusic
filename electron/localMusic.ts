@@ -13,7 +13,7 @@ import { BrowserWindow, app, dialog, ipcMain, protocol, safeStorage } from 'elec
 import { execFile } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import ffmpegPath from 'ffmpeg-static'
+import { ensureFfmpeg } from './ffmpeg'
 
 /** 支持的音频扩展名（小写比较） */
 export const AUDIO_EXTS = ['.mp3', '.flac', '.m4a', '.wav', '.ogg'] as const
@@ -267,12 +267,15 @@ async function collectFiles(
  * 只在纯 JS 解析不出任何字段时调用。实测单文件约 92ms 且要起进程，
  * 所以这里限制并发为 2，并支持取消；拿不到就返回 null，让渲染层退回文件名。
  */
-function readTagsWithFfmpeg(filePath: string): Promise<{ title?: string; artist?: string; album?: string; duration?: number } | null> {
+async function readTagsWithFfmpeg(filePath: string): Promise<{ title?: string; artist?: string; album?: string; duration?: number } | null> {
+  let ffmpegPath: string
+  try {
+    // 按需版未安装 ffmpeg 时直接放弃兜底读标签（不抛错，渲染层退回文件名）
+    ffmpegPath = await ensureFfmpeg()
+  } catch {
+    return null
+  }
   return new Promise((resolve) => {
-    if (!ffmpegPath) {
-      resolve(null)
-      return
-    }
     // ffmpeg 把信息打到 stderr，退出码非 0 也照常解析（它本来就没有「只读信息」模式）
     execFile(
       ffmpegPath,

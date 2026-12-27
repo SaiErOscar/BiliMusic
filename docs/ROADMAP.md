@@ -28,6 +28,7 @@
 | 1.4.20 | **✅ 2026-12-18 交付**（v1.4 收官）：**MCP 外部 Agent 接入**（本地 JSON-RPC 服务 + 随包 stdio 代理 + 设置页一键接入提示词 / 手动配置）+ **内置 Wiki**（9 页，左侧竖排标签，Agent 经 wiki.list / wiki.read / wiki.search 按需读取）+ **关于项目面板**（原作者 / 维护者 / 设计目的 + Star / GitHub）+ **计划任务开机自启**（Windows schtasks / Linux XDG / macOS 登录项）+ **首次启动新手引导**（可重看） | 生态接入 + 体验 | 已交付 | 1.4.19 |
 | 1.4.21 | **✅ 2026-12-20 转正**（pre1~pre2 两轮预览）：**六项根因修复**——音频线路自动回退（主+备全展开逐条探测）、起播校验（play() 失败不再谎报播放中，改为时间轴真推进才判成功，失败换线路，总时限 30 秒）、歌词多源（QQ 官方接口优先 + OIAPI 兜底兼容新旧结构 + QQ→网易→LRCLIB 补搜 + 缓存 key v3）、播放页全屏退出（三条出口都退全屏）、卡顿底层优化（进度副作用隔离 + 轻量 IPC 只传两数）、OTA 内核更新优先与安装包下载进度 | 稳定性修复 | 已交付 | 无 |
 | 1.4.22 | **✅ 2026-12-27 转正**：**六项根因修复**——QQ 官方取词补齐 songmid 透传、自动匹配按候选来源分派取词（网易 offset=0/limit=10）、Esc 收起播放页随 fullscreen 重新绑定、歌词窗静音回调随 player 更新、全部线路失败清当前曲目缓存、异步起播校验用 shouldAutoplayRef + trackId 作废旧结果 | 稳定性修复 | 已交付 | 1.4.21 |
+| 1.5.0 | **✅ 2026-12-27 发布**：**ffmpeg 按需下载 + Windows Rust（Tauri 2）版首发**——Electron 三平台各出「含 ffmpeg / 按需 ffmpeg」两变体（设置 → 关于 → ffmpeg 管理：下载 / 检测 PATH / 重置）；新增 Windows Rust（Tauri 2）客户端，提供含 ffmpeg 与按需 ffmpeg 两个安装包；本地 typecheck / lint / 1761 项测试 / build 通过 | 架构升级 + 发版形态 | 已交付 | 1.4.22 |
 | 1.4.19 | **✅ 2026-12-13 转正**（pre1~pre3 三轮预览）：**还债版**——pre1 修正 ROADMAP 失真（1.4.1/1.4.2/1.4.6/1.4.7/1.4.8/1.4.9 实测均已交付却标待开发，按代码事实纠正并加守卫测试）+ 写入跨平台口径；pre2 拆分 `AiChatAssistant.tsx`(57KB→`assistantActionFlow.ts`) 与 `Settings.tsx`(76KB→`settingsControls.tsx`)，外部契约不变 + 体积守卫；pre3 歌词窗锁定补三条独立出口（轮询失败自动解锁 / 获焦解锁 / 托盘解锁，原实现异常只跳过会锁死）+ Agent 步骤显示轮次与调用理由、参数可展开 | 还债 + 可观测性 | 已交付 | 1.4.18 |
 
 ## 排序原则
@@ -63,6 +64,8 @@
 - 多端功能差异与可移植性裁剪：详见项目记忆「bilimusic-多端功能差异矩阵」。
 
 ## 变更记录
+
+- 2026-12-27 **v1.5.0 发布（ffmpeg 按需下载 + Windows Rust/Tauri 2 版首发）**：① ffmpeg 不再强制内置——Electron Windows / macOS / Linux 各出两个变体（含 ffmpeg 命名不变；按需版产物名带 `-ondemand`、`BILIMUSIC_FFMPEG_MODE=ondemand`、输出 `release-ondemand/`、排除 `ffmpeg-static`）；按需版在「设置 → 关于 → ffmpeg 管理」二级弹窗下载（ffmpeg-static b6.1.1，进度 + SHA-256 校验）或检测系统 PATH 中的 ffmpeg，含 ffmpeg 版不显示入口。② 新增 `src-tauri/`（Tauri 2 + Rust 主进程 + WebView2），注入 `shim.js` 作为 `window.electronAPI` 兼容层，复用 `dist/` 渲染层；实现窗口/托盘/单实例/存储/B 站接口与本地流式代理（Referer/CORS）/扫码与网页登录/收藏/下载与 ffmpeg 合并/多源歌词/本地音乐与 `lm` 协议/桌面歌词窗/媒体键/系统字体/全局取色器/备份/WebDAV/M3U/AI 配置/用户画像/MCP 与 stdio 代理/ffmpeg 管理/应用内自动更新（GitHub API 检查 + 变体匹配安装包 + SHA-256 校验 + 静默安装）+ Electron 设置存储首迁；Rust 版暂未提供 MV 导出与 WorkBuddy 账号来源。③ 更新通道分流：Electron 含 ffmpeg 版走 `latest.yml`，按需版切 `ondemand` channel 读 `latest-ondemand.yml`（CI 重命名上传），两变体各自跟随互不换装；Rust 版按变体匹配 Release 资产。④ CI：Electron 三平台双变体 + `build-rust-windows` 两个 NSIS 变体（`-rust-ffmpeg` / `-rust-ondemand`）+ release 汇总发布 + ffmpeg-static 二进制兜底步骤。⑤ 本地验证：typecheck / lint / 93 文件 1761 项测试 / build 通过，`cargo check` 通过，Tauri 两变体 NSIS 本地实跑（按需 3.8MB / 含 ffmpeg 23.9MB），ffmpeg 下载链路端到端校验，Rust 版真机冒烟。
 
 - 2026-12-27 **v1.4.22 转正（六项根因修复）**：合入两个云端修复分支（`trae/agent-s1c1vl` 与 `trae/agent-spCGbp`），补齐版本号与发版文档：① `preload.cjs` 转发 `lyrics:get` 补齐第三参 `mid`，QQ 官方取词恢复；② 自动匹配按候选来源分派取词（QQ 官方 + OIAPI 兜底 / 网易 / LRCLIB），网易搜索改 `offset=0, limit=10`；③ `NowPlaying` 的 Esc 监听依赖加入 `fullscreen`，全屏下 Esc 先退全屏再收起；④ `useMiniWindowSync` 命令回调依赖改为 `[player]`，歌词窗静音可再点取消；⑤ `PlayerContext` 全部线路失败时 `deleteCachedAudioSource` 清当前曲目缓存，重试真正重取 playurl；⑥ `togglePlay` 与系统媒体键的异步起播校验用 `shouldAutoplayRef` + `trackId` 作废旧结果。测试 92 文件 / 1728 项全绿，typecheck / lint / build 通过。
 

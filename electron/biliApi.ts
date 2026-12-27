@@ -3,9 +3,8 @@ import path from 'path'
 import fs from 'fs/promises'
 import fsSync from 'fs'
 import { spawn } from 'child_process'
-import { createRequire } from 'module'
+import { ensureFfmpeg, getFfmpegStatus } from './ffmpeg'
 
-const require = createRequire(import.meta.url)
 const BILI_API = 'https://api.bilibili.com'
 const BILI_PASSPORT = 'https://passport.bilibili.com'
 const BILI_REFERER = 'https://www.bilibili.com'
@@ -33,45 +32,6 @@ function parseBiliResponse(resp: Response): unknown {
     return body.data
   })
 }
-
-// ===== ffmpeg 路径解析 =====
-// ffmpeg-static 提供跨平台静态 ffmpeg 二进制
-// ESM 中无 require，通过 createRequire 桥接
-// 打包后 ffmpeg.exe 位于 app.asar.unpacked 内，需修正路径
-function resolveFfmpegPath(): string {
-  // 策略 1：通过 createRequire 解析 ffmpeg-static
-  try {
-    const rawPath = require('ffmpeg-static') as string
-    const fixedPath = rawPath.includes('app.asar')
-      ? rawPath.replace('app.asar', 'app.asar.unpacked')
-      : rawPath
-    if (fsSync.existsSync(fixedPath)) {
-      console.log('[biliApi] ffmpeg resolved (ffmpeg-static):', fixedPath)
-      return fixedPath
-    }
-    console.warn('[biliApi] ffmpeg-static path not exists:', fixedPath)
-  } catch (e) {
-    console.warn('[biliApi] ffmpeg-static require failed:', e)
-  }
-
-  // 策略 2：直接检查常见路径
-  const candidates: string[] = [
-    path.join(__dirname, '../node_modules/ffmpeg-static/ffmpeg.exe'),
-    path.join(process.resourcesPath || '', 'app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg.exe'),
-    path.join(__dirname, '../../node_modules/ffmpeg-static/ffmpeg.exe'),
-  ]
-  for (const p of candidates) {
-    if (fsSync.existsSync(p)) {
-      console.log('[biliApi] ffmpeg resolved (fallback):', p)
-      return p
-    }
-  }
-
-  console.warn('[biliApi] ffmpeg not found, falling back to system PATH')
-  return 'ffmpeg'
-}
-
-const ffmpegPath = resolveFfmpegPath()
 
 // ===== 文件名安全过滤 =====
 function sanitizeFilename(filename: string): string {
@@ -172,7 +132,9 @@ async function markFolderPurpose(downloadDir: string, kind: 'video' | 'audio') {
 // ===== ffmpeg 辅 =====
 
 /** 运行 ffmpeg 命令，返回 Promise */
-function runFfmpeg(args: string[]): Promise<void> {
+async function runFfmpeg(args: string[]): Promise<void> {
+  // 按需版未安装 ffmpeg 时在此抛出指引错误（调用方按原有错误处理语义降级/提示）
+  const ffmpegPath = await ensureFfmpeg()
   return new Promise((resolve, reject) => {
     // windowsHide 是 spawn 的选项，不是 trackChild 的——传错位置会让类型检查看不出问题，
     // 但实际运行时控制台窗口仍会闪出来。
@@ -204,12 +166,13 @@ function buildMetaArgs(options?: DownloadOptions): string[] {
 /**
  * 用 ffmpeg 合并视频流和音频流（带元数据）
  */
-function mergeWithFfmpegMeta(
+async function mergeWithFfmpegMeta(
   videoPath: string,
   audioPath: string,
   outputPath: string,
   options?: DownloadOptions,
 ): Promise<void> {
+  const ffmpegPath = await ensureFfmpeg()
   return new Promise((resolve, reject) => {
     const args = [
       '-i', videoPath,
@@ -239,13 +202,14 @@ function mergeWithFfmpegMeta(
  * 备用方案：ffmpeg 直接从 URL 拉取并合并
  * 通过 -headers 参数传入 Referer 和 User-Agent，绕过 B站 CDN 来源校验
  */
-function mergeWithFfmpegDirectUrlMeta(
+async function mergeWithFfmpegDirectUrlMeta(
   videoUrl: string,
   audioUrl: string,
   outputPath: string,
   referer: string,
   options?: DownloadOptions,
 ): Promise<void> {
+  const ffmpegPath = await ensureFfmpeg()
   return new Promise((resolve, reject) => {
     const headers = `Referer: ${referer}\r\nUser-Agent: ${BILI_UA}\r\n`
     const args = [
@@ -473,7 +437,8 @@ export function registerBiliApiHandlers() {
     customDir?: string,
     options?: { artist?: string; title?: string; lyricContent?: string },
   ) => {
-    console.log('[biliApi] downloadVideo called, ffmpegPath:', ffmpegPath)
+    const ffmpegStatus = await getFfmpegStatus()
+    console.log('[biliApi] downloadVideo called, ffmpeg:', ffmpegStatus.source ?? 'none', ffmpegStatus.path ?? '')
     console.log('[biliApi] videoUrl:', videoUrl?.substring(0, 80))
     console.log('[biliApi] audioUrl:', audioUrl?.substring(0, 80))
 

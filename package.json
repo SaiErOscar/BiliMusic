@@ -1,7 +1,7 @@
 {
   "name": "bilimusic",
   "private": true,
-  "version": "1.4.22",
+  "version": "1.5.0",
   "description": "BiliMusic - 基于 Bilibili 的桌面音乐播放器",
   "author": "SaiErOscar",
   "license": "GPL-3.0",
@@ -15,7 +15,7 @@
     "copy-preload": "node -e \"const fs=require('fs');fs.cpSync('electron/preload.cjs','dist-electron/preload.cjs');fs.cpSync('electron/tray-preload.cjs','dist-electron/tray-preload.cjs');fs.cpSync('electron/mini-preload.cjs','dist-electron/mini-preload.cjs');fs.cpSync('electron/cp-preload.cjs','dist-electron/cp-preload.cjs');fs.cpSync('electron/icon.png','dist-electron/icon.png');if(fs.existsSync('electron/tray.png'))fs.cpSync('electron/tray.png','dist-electron/tray.png');if(fs.existsSync('electron/icons'))fs.cpSync('electron/icons','dist-electron/icons',{recursive:true})\"",
     "electron:dev": "vite",
     "electron:start": "npm run build && electron .",
-    "electron:build": "npm run build && electron-builder",
+    "electron:build": "npm run build && electron-builder --config electron-builder.config.cjs",
     "lint": "eslint src/ electron/ --ext .ts,.tsx,.cjs",
     "lint:fix": "eslint src/ electron/ --ext .ts,.tsx,.cjs --fix",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json",
@@ -45,6 +45,7 @@
     "@electron/asar": "^3.4.1",
     "@eslint/js": "^9.0.0",
     "@tailwindcss/vite": "^4.1.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/fluent-ffmpeg": "^2.1.27",
     "@types/node": "^22.20.5",
     "@types/qrcode": "^1.5.6",
@@ -67,97 +68,5 @@
     "vite-plugin-electron-renderer": "^0.14.7",
     "vitest": "^4.1.10",
     "wait-on": "^8.0.0"
-  },
-  "build": {
-    "appId": "com.saieroscar.bilimusic",
-    "productName": "BiliMusic",
-    "copyright": "Copyright © 2026 SaiErOscar",
-    "asar": true,
-    "electronLanguages": [
-      "zh-CN",
-      "en-US"
-    ],
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "SaiErOscar",
-        "repo": "BiliMusic"
-      }
-    ],
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "dist-electron/**/*",
-      "node_modules/ffmpeg-static/**",
-      "node_modules/fluent-ffmpeg/**",
-      "!node_modules/@capacitor/**",
-      "!node_modules/@capacitor/android/capacitor/build/**"
-    ],
-    "win": {
-      "target": "nsis",
-      "icon": "electron/icon.png"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowElevation": true,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "BiliMusic",
-      "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false,
-      "uninstallDisplayName": "BiliMusic ${version}",
-      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
-      "installerIcon": "build/installerIcon.ico",
-      "uninstallerIcon": "build/uninstallerIcon.ico",
-      "installerSidebar": "build/installerSidebar.bmp",
-      "include": "build/installer.nsh"
-    },
-    "mac": {
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "icon": "electron/icon.png",
-      "category": "public.app-category.music",
-      "artifactName": "${productName}-${version}-${arch}.${ext}"
-    },
-    "dmg": {
-      "title": "${productName} ${version}"
-    },
-    "linux": {
-      "target": [
-        "AppImage",
-        "deb"
-      ],
-      "icon": "electron/icon.png",
-      "category": "AudioVideo",
-      "maintainer": "SaiErOscar",
-      "synopsis": "基于 Bilibili 的桌面音乐播放器",
-      "artifactName": "${productName}-${version}-${arch}.${ext}"
-    },
-    "asarUnpack": [
-      "node_modules/ffmpeg-static/**",
-      "node_modules/fluent-ffmpeg/**",
-      "!node_modules/@capacitor/**",
-      "!node_modules/@capacitor/android/capacitor/build/**"
-    ],
-    "extraResources": [
-      {
-        "from": "electron/icons",
-        "to": "icons"
-      },
-      {
-        "from": "electron/app.ico",
-        "to": "app.ico"
-      },
-      {
-        "from": "mcp",
-        "to": "mcp"
-      }
-    ]
   }
 }

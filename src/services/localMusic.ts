@@ -40,14 +40,20 @@ export function createCoverUrl(cover: { data: Uint8Array; mime: string }): strin
  */
 export const LOCAL_AUDIO_SCHEME = 'lm'
 
+/** Tauri（Rust 外壳）在 Windows 上把自定义协议映射到 http://lm.localhost/ */
+function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && !!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+}
+
 /** 把本地绝对路径转成渲染层可播放的 lm:// URL（规则须与主进程 toLocalAudioUrl 一致） */
 export function toLocalAudioUrl(filePath: string): string {
+  if (isTauriRuntime()) return 'http://lm.localhost/local/' + encodeURIComponent(filePath)
   return LOCAL_AUDIO_SCHEME + '://local/' + encodeURIComponent(filePath)
 }
 
 /** 该 URL 是否为本应用的本地音频 URL */
 export function isLocalAudioUrl(url: string): boolean {
-  return !!url && url.startsWith(LOCAL_AUDIO_SCHEME + '://local/')
+  return !!url && (url.startsWith(LOCAL_AUDIO_SCHEME + '://local/') || url.startsWith('http://lm.localhost/local/'))
 }
 
 /**

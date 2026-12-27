@@ -9,6 +9,7 @@ dist-preview
 .tmp-*
 vite.preview.config.ts
 release
+release-ondemand
 node_modules
 
 dev.log
@@ -90,3 +91,9 @@ platform/HarmonyOS/oh_modules
 /release-pre*/
 dsh-connect-workbuddy/
 build/icon.ico
+
+# v1.5.0 Rust (Tauri) 构建产物
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/ffmpeg/
+

@@ -1,9 +1,11 @@
 name: Build Multi-Platform
 
-# 三平台 × 多架构打包 + 自动更新元数据发布。
-# 每个 OS 一个 job，单次 electron-builder 调用构建该 OS 全部架构 —— 这样每个 OS 只产出
-# 一个含多架构 files 数组的 latest*.yml（electron-updater 按运行架构自选），避免多 job 覆盖。
-# Linux job 额外产出平台无关的 OTA 渲染包（renderer-<v>.asar + ota.json）供渲染热补丁下发。
+# v1.5.0：Electron 三平台（Windows / macOS / Linux）各出两个变体：
+#   - 含 ffmpeg（内置 ffmpeg-static，命名与历史一致）
+#   - 按需下载 ffmpeg（不打包 ffmpeg-static，产物名带 -ondemand 后缀）
+# 另增 Windows Rust（Tauri 2）版两个变体：
+#   - 含 ffmpeg（resources 内置 ffmpeg.exe）
+#   - 按需下载 ffmpeg
 # 触发：推送 v* tag，或手动运行（workflow_dispatch，仅构建产物、不发布）。
 on:
   push:
@@ -15,8 +17,14 @@ permissions:
   contents: write
 
 jobs:
+  # v1.4.16-pre6（用户决定）：安卓端暂停发布。
+  # 原因：移动端缺少真机测试条件，Capacitor 打包出的应用实际不可用，
+  # 继续发布只会给出一个装得上但用不了的包。代码与 android/ 目录原样保留
+  # （不删、不改、不引入新的平台耦合），将来恢复时把本 job 与 release 里
+  # 两个 Download Android 步骤恢复即可。
+  # 鸿蒙不在此列：它走 harmony:prepare / harmony:build 独立链路。
   build:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} (Electron)
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -42,12 +50,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Ensure ffmpeg-static binary (npm 新版可能拦 install 脚本)
+        shell: bash
+        run: |
+          if [ ! -f node_modules/ffmpeg-static/ffmpeg.exe ] && [ ! -f node_modules/ffmpeg-static/ffmpeg ] && [ ! -f node_modules/ffmpeg-static/ffmpeg-darwin-x64 ]; then
+            echo "ffmpeg-static 二进制缺失，显式执行 install.js"
+            node node_modules/ffmpeg-static/install.js
+          fi
+          ls -la node_modules/ffmpeg-static/ | head -20
+
       - name: Lint
         run: npm run lint
 
-      # v1.4.15 起主进程也参与类型检查（tsconfig.electron.json）。
-      # 此前 electron/ 从未被检查过：tsc 的 include 只有 src，esbuild 不做类型检查，
-      # eslint 不查类型——三重掩盖，v1.4.14-pre9 曾因此把 OTA 检查与下载全弄断而三项全绿。
       - name: Typecheck (renderer + electron)
         run: npm run typecheck
 
@@ -57,18 +71,23 @@ jobs:
       - name: Build renderer & main process
         run: npm run build
 
-      - name: Package (生成各架构安装包 + latest*.yml + blockmap)
-        # --publish never 不上传，但仍生成 latest*.yml 与 blockmap，由 release job 统一发布
-        run: npx electron-builder ${{ matrix.args }} --publish never
+      - name: Package Electron (含 ffmpeg，命名与历史一致)
+        run: npx electron-builder ${{ matrix.args }} --publish never --config electron-builder.config.cjs
         env:
-          # CI 无签名证书：跳过 macOS 自动签名，产出未签名包
           CSC_IDENTITY_AUTO_DISCOVERY: false
+          BILIMUSIC_FFMPEG_MODE: bundled
+
+      - name: Package Electron (ffmpeg 按需下载，产物带 -ondemand 后缀)
+        run: npx electron-builder ${{ matrix.args }} --publish never --config electron-builder.config.cjs
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          BILIMUSIC_FFMPEG_MODE: ondemand
 
       - name: Build OTA renderer bundle (Linux only, 平台无关只产一次)
         if: matrix.os == 'ubuntu-latest'
         run: node scripts/build-ota.mjs
 
-      - name: Upload artifacts
+      - name: Upload artifacts (含 ffmpeg 变体)
         uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.os }}
@@ -85,18 +104,102 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # v1.4.16-pre6（用户决定）：安卓端暂停发布。
-  #
-  # 原因：移动端缺少真机测试条件，Capacitor 打包出的应用实际不可用，
-  # 继续发布只会给出一个装得上但用不了的包。代码与 android/ 目录原样保留
-  # （不删、不改、不引入新的平台耦合），将来恢复时把本 job 与 release 里
-  # 两个 Download Android 步骤恢复即可。
-  #
-  # 鸿蒙不在此列：它走 harmony:prepare / harmony:build 独立链路，
-  # 且目标是一次开发多端部署，与 Capacitor 安卓包不是同一套方案。
+      - name: Rename ondemand update manifests (channel 专用，不覆盖内置版清单)
+        shell: bash
+        run: |
+          cd release-ondemand
+          if [ -f latest.yml ]; then mv latest.yml latest-ondemand.yml; fi
+          if [ -f latest-linux.yml ]; then mv latest-linux.yml latest-linux-ondemand.yml; fi
+          if [ -f latest-mac.yml ]; then rm latest-mac.yml; fi
+          ls -la
+
+      - name: Upload artifacts (按需 ffmpeg 变体，含 channel 更新清单)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-ondemand-${{ matrix.os }}
+          path: |
+            release-ondemand/*.exe
+            release-ondemand/*.dmg
+            release-ondemand/*.zip
+            release-ondemand/*.AppImage
+            release-ondemand/*.deb
+            release-ondemand/*.yml
+            release-ondemand/*.blockmap
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # v1.5.0：Windows Rust（Tauri 2）版。渲染层复用现有 React 构建产物 dist/，
+  # 主进程由 src-tauri/ 的 Rust 实现。两个变体：
+  #   - 按需下载 ffmpeg（默认，不带资源）
+  #   - 含 ffmpeg（--config tauri.ffmpeg.conf.json 把 src-tauri/ffmpeg/ffmpeg.exe 打进 resources）
+  build-rust-windows:
+    name: windows-latest (Rust / Tauri)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure ffmpeg-static binary (含 ffmpeg 变体需要)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'node_modules/ffmpeg-static/ffmpeg.exe')) {
+            Write-Output 'ffmpeg-static 二进制缺失，显式执行 install.js'
+            node node_modules/ffmpeg-static/install.js
+          }
+          if (-not (Test-Path 'node_modules/ffmpeg-static/ffmpeg.exe')) { throw 'ffmpeg-static 二进制仍缺失' }
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Build Rust variant (ffmpeg 按需下载)
+        shell: pwsh
+        run: |
+          npx tauri build --bundles nsis
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $exe = Get-ChildItem 'src-tauri/target/release/bundle/nsis/*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Tauri NSIS 安装包未生成' }
+          Copy-Item $exe.FullName "release/BiliMusic-Setup-$v-x64-rust-ondemand.exe" -Force
+
+      - name: Build Rust variant (含 ffmpeg)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path 'src-tauri/ffmpeg' | Out-Null
+          Copy-Item 'node_modules/ffmpeg-static/ffmpeg.exe' 'src-tauri/ffmpeg/ffmpeg.exe' -Force
+          npx tauri build --bundles nsis --config src-tauri/tauri.ffmpeg.conf.json
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = Get-ChildItem 'src-tauri/target/release/bundle/nsis/*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Tauri NSIS 安装包未生成' }
+          Copy-Item $exe.FullName "release/BiliMusic-Setup-$v-x64-rust-ffmpeg.exe" -Force
+
+      - name: Upload artifacts (Windows Rust 两变体)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-rust
+          path: release/*rust*.exe
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish GitHub Release
-    needs: [build]
+    needs: [build, build-rust-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
@@ -116,7 +219,7 @@ jobs:
       - name: Extract release notes
         run: node scripts/release-notes.mjs > release-notes-body.md
 
-      - name: Download Electron artifacts
+      - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets

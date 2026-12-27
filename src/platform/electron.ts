@@ -220,4 +220,16 @@ export const electronPlatform: Platform = {
     if (!a?.autoStartGet || !a.autoStartSet) return undefined
     return { get: a.autoStartGet, set: a.autoStartSet }
   },
+  /** v1.4.22+：按需版 ffmpeg 管理（状态/下载/检测 PATH/重置/进度），老 preload 或移动端缺失即 undefined */
+  get ffmpeg() {
+    const a = api()?.ffmpegApi
+    if (!a || !a.status || !a.download || !a.detectPath || !a.reset || !a.onProgress) return undefined
+    return {
+      status: a.status,
+      download: a.download,
+      detectPath: a.detectPath,
+      reset: a.reset,
+      onProgress: a.onProgress,
+    }
+  },
 }

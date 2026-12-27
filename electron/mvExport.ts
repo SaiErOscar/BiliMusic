@@ -30,15 +30,11 @@ import fs from 'fs/promises'
 import fsSync from 'fs'
 import os from 'os'
 import { spawn } from 'child_process'
-import { createRequire } from 'module'
-import { fileURLToPath } from 'url'
 import { resolveEncoderCandidates, classifyFfmpegFailure, type EncoderCandidate } from './encoders'
 import { ANALYSIS_HZ, BAR_COUNT, SAMPLE_RATE, buildSpectrumTimelineAsync, encodeTimelineBase64 } from './spectrum'
 import { COMPOSE_PERCENT, DONE_PERCENT, stagePercent } from './exportProgress'
+import { ensureFfmpeg } from './ffmpeg'
 
-const require = createRequire(import.meta.url)
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
 const BILI_REFERER = 'https://www.bilibili.com'
 const BILI_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
@@ -143,41 +139,6 @@ const COVER_SIZE = 800
 /** 会话内失败的编码器：同一进程内不再重试，避免每次导出都白跑一遍捕获 */
 const failedEncoders = new Set<string>()
 
-// ===== ffmpeg 路径解析（与 biliApi.ts 同策略：ffmpeg-static 优先，asar.unpacked 回退） =====
-
-function resolveFfmpegPath(): string {
-  // 策略 1：通过 createRequire 解析 ffmpeg-static
-  // 打包后二进制在 app.asar.unpacked（asarUnpack 配置），require 返回的路径还在 asar 内（虚拟路径，
-  // spawn ENOENT），必须改写为 .unpacked 实体路径——与 biliApi.ts 同一策略
-  try {
-    const rawPath = require('ffmpeg-static') as string
-    const fixedPath = rawPath.includes('app.asar')
-      ? rawPath.replace('app.asar', 'app.asar.unpacked')
-      : rawPath
-    if (fixedPath && fsSync.existsSync(fixedPath)) {
-      console.log('[mvExport] ffmpeg resolved (ffmpeg-static):', fixedPath)
-      return fixedPath
-    }
-    console.warn('[mvExport] ffmpeg-static path not exists:', fixedPath)
-  } catch (e) {
-    console.warn('[mvExport] ffmpeg-static require failed:', e)
-  }
-  // 策略 2：直接检查常见路径（asar.unpacked 优先；二进制名按平台区分，非 Windows 的 ffmpeg-static 无 .exe）
-  const exeName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-  const candidates = [
-    path.join(process.resourcesPath || '', `app.asar.unpacked/node_modules/ffmpeg-static/${exeName}`),
-    path.join(__dirname, `../node_modules/ffmpeg-static/${exeName}`),
-    path.join(__dirname, `../../node_modules/ffmpeg-static/${exeName}`),
-  ]
-  for (const p of candidates) {
-    if (fsSync.existsSync(p)) return p
-  }
-  console.warn('[mvExport] ffmpeg not found, falling back to system PATH')
-  return 'ffmpeg'
-}
-
-const ffmpegPath = resolveFfmpegPath()
-
 /** 登记存活子进程，will-quit 时统一 kill（与 biliApi.killAllChildren 同一注册表） */
 const childProcesses = new Set<ReturnType<typeof spawn>>()
 function trackChild<T extends ReturnType<typeof spawn>>(proc: T): T {
@@ -246,7 +207,9 @@ interface EncoderPipe {
  * 启动一个流式编码进程（rawvideo 从 stdin 进）。编码器仍以真实任务为探测，
  * 候选由 GPU 厂商预判给出（encoders.ts），失败回退下一个，libx264 保底。
  */
-function spawnEncoder(args: string[], onOutTime?: (seconds: number) => void): EncoderPipe {
+async function spawnEncoder(args: string[], onOutTime?: (seconds: number) => void): Promise<EncoderPipe> {
+  // 所有 ffmpeg 使用点统一走管理器：按需版未安装时抛出指引错误
+  const ffmpegPath = await ensureFfmpeg()
   const proc = trackChild(spawn(ffmpegPath, args, { windowsHide: true }))
   if (currentJob) currentJob.proc = proc
   let stderr = ''
@@ -274,7 +237,8 @@ function spawnEncoder(args: string[], onOutTime?: (seconds: number) => void): En
 }
 
 /** 读媒体时长与音频编码（秒/编码名）；失败返回 0 与空串 */
-function probeMedia(filePath: string): Promise<{ duration: number; audioCodec: string }> {
+async function probeMedia(filePath: string): Promise<{ duration: number; audioCodec: string }> {
+  const ffmpegPath = await ensureFfmpeg()
   return new Promise((resolve) => {
     try {
       const proc = trackChild(spawn(ffmpegPath, ['-i', filePath, '-t', '0.2', '-f', 'null', '-'], { windowsHide: true }))
@@ -305,7 +269,8 @@ function probeMedia(filePath: string): Promise<{ duration: number; audioCodec: s
  *    峰值同时存在三份整曲 PCM；现在能直接对齐视图就复用 concat 的缓冲区，
  *    只有字节偏移为奇数（池化分配）时才退回拷贝。
  */
-function decodePcm(audioPath: string, job: MvExportJob): Promise<Int16Array> {
+async function decodePcm(audioPath: string, job: MvExportJob): Promise<Int16Array> {
+  const ffmpegPath = await ensureFfmpeg()
   return new Promise((resolve, reject) => {
     let proc: ReturnType<typeof spawn>
     try {
@@ -658,7 +623,7 @@ async function captureAndEncode(
     const expectBytes = width * height * 4
 
     const label = candidate.codec === 'libx264' ? '合成视频' : `合成视频（${candidate.codec.replace('h264_', '').toUpperCase()}）`
-    const encoder = spawnEncoder([
+    const encoder = await spawnEncoder([
       '-y', '-hide_banner', '-nostats',
       // 位图来自 NativeImage.toBitmap()，Skia 原生 N32 在小端平台即 BGRA
       '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${width}x${height}`, '-r', String(FPS), '-i', '-',
@@ -817,6 +782,8 @@ function validateExportPayload(payload: MvExportPayload): string | null {
 }
 
 async function runExport(payload: MvExportPayload, sender: Electron.WebContents | null, job: MvExportJob): Promise<{ filePath: string }> {
+  // 按需版未安装 ffmpeg 时直接给出指引，避免先下载音频、开离屏窗口后才失败
+  await ensureFfmpeg()
   const outDir = path.join(payload.outputDir || path.join(app.getPath('userData'), 'downloads'), 'MV')
   await fs.mkdir(outDir, { recursive: true })
   const safeName = (payload.title || 'mv').replace(/[\\/:*?"<>|]/g, '_').trim() || 'mv'

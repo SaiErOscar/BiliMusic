@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
+import { createRequire } from 'module'
 import path from 'path'
 import { FALLBACK_MODELS, hostOf, toProductName } from '../src/services/aiModels'
 import { loadRecentlyRecommended, rememberRecommended } from '../src/services/aiRecommend'
@@ -334,8 +335,9 @@ describe('WorkBuddy 预设的显示与可用性（pre8）', () => {
 
 describe('图标与桌面一致（pre8）', () => {
   const main = readFileSync(path.resolve(__dirname, '../electron/main.ts'), 'utf8')
-  const pkg = JSON.parse(readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')) as {
-    build: { extraResources: { from: string; to: string }[] }
+  // v1.4.22+：打包配置从 package.json 的 build 字段迁到 electron-builder.config.cjs（双变体）
+  const builderConfig = createRequire(import.meta.url)('../electron-builder.config.cjs') as (mode?: string) => {
+    extraResources: { from: string; to: string }[]
   }
 
   // 用户第 1 项：任务栏很暗 —— 单张 1024 PNG 被系统糊缩
@@ -345,7 +347,9 @@ describe('图标与桌面一致（pre8）', () => {
   })
 
   it('ico 随安装包一起分发（asar 内读不到）', () => {
-    expect(pkg.build.extraResources.some((r) => r.to === 'app.ico')).toBe(true)
+    for (const mode of ['bundled', 'ondemand']) {
+      expect(builderConfig(mode).extraResources.some((r) => r.to === 'app.ico')).toBe(true)
+    }
   })
 
   // 用户第 2 项：标题栏必须用新版图标

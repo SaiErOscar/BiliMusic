@@ -16,6 +16,9 @@
 
 import type {
   BiliApi,
+  FfmpegActionResult,
+  FfmpegProgress,
+  FfmpegStatus,
   LyricsApi,
   PersistentStorageApi,
   WebdavResult,
@@ -363,6 +366,19 @@ export interface PlatformAutoStart {
   set: (enabled: boolean) => Promise<{ ok: boolean; enabled: boolean; error?: string }>
 }
 
+/**
+ * 按需版 ffmpeg 管理能力（桌面端专属）：状态查询、下载、检测系统 PATH、重置与进度订阅。
+ * 仅当主进程报告 managed === true（按需版）时设置页才显示「ffmpeg 管理」入口；
+ * 移动端 / 老 preload 无此 capability，自然隐藏。
+ */
+export interface PlatformFfmpeg {
+  status: () => Promise<FfmpegStatus>
+  download: () => Promise<FfmpegActionResult>
+  detectPath: () => Promise<FfmpegActionResult>
+  reset: () => Promise<FfmpegActionResult>
+  onProgress: (callback: (progress: FfmpegProgress) => void) => () => void
+}
+
 export interface Platform {
   download?: PlatformDownload
   auth?: PlatformAuth
@@ -399,4 +415,6 @@ export interface Platform {
   mcp?: PlatformMcp
   /** v1.4.20 开机自启（计划任务） */
   autoStart?: PlatformAutoStart
+  /** v1.4.22+ 按需版 ffmpeg 管理（设置 → 关于 → ffmpeg 管理） */
+  ffmpeg?: PlatformFfmpeg
 }

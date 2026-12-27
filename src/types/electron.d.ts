@@ -62,6 +62,50 @@ export interface MvExportApi {
 }
 
 /**
+ * 按需版 ffmpeg 管理（桌面端专属；含 ffmpeg 的版本 managed=false，设置页不显示入口）。
+ * 字段与主进程 electron/ffmpeg.ts 的 FfmpegStatus / FfmpegProgress 保持一致。
+ */
+export type FfmpegSource = 'bundled' | 'downloaded' | 'path' | null
+export type FfmpegPhase = 'downloading' | 'verifying' | 'done' | 'error'
+
+export interface FfmpegProgress {
+  received: number
+  total: number
+  percent: number
+  phase: FfmpegPhase
+  message?: string
+}
+
+export interface FfmpegStatus {
+  managed: boolean
+  ready: boolean
+  source: FfmpegSource
+  path: string | null
+  version: string | null
+  downloading: boolean
+  received: number
+  total: number
+  percent: number
+  error: string | null
+}
+
+export interface FfmpegActionResult {
+  ok: boolean
+  message?: string
+  path?: string
+  version?: string
+  status?: FfmpegStatus
+}
+
+export interface FfmpegApi {
+  status: () => Promise<FfmpegStatus>
+  download: () => Promise<FfmpegActionResult>
+  detectPath: () => Promise<FfmpegActionResult>
+  reset: () => Promise<FfmpegActionResult>
+  onProgress: (callback: (progress: FfmpegProgress) => void) => () => void
+}
+
+/**
  * v1.4.13-pre14 原生对话框能力：渲染层确认框交给主进程 dialog.showMessageBox。
  * 返回 true = 用户点「确定」；false = 取消 / 关闭对话框（语义同 window.confirm）。
  */
@@ -479,6 +523,8 @@ declare global {
       exportMvSingle?: MvExportApi['exportMvSingle']
       cancelMvExport?: MvExportApi['cancelMvExport']
       onMvExportProgress?: MvExportApi['onMvExportProgress']
+      /** 按需版 ffmpeg 管理（状态/下载/检测 PATH/重置/进度）；老 preload 无此字段 */
+      ffmpegApi?: FfmpegApi
       /** v1.4.13-pre14 原生确认框（dialog.showMessageBox）；老 preload 无此字段，调用方降级 window.confirm */
       nativeDialog?: NativeDialogApi
       /** v1.4.20 外部 Agent 接入（MCP 本地服务） */

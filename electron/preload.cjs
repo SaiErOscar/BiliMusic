@@ -100,6 +100,19 @@ const persistentStorage = {
   removeItem: (key) => ipcRenderer.invoke('persistent-storage:remove', key),
 }
 
+// 按需版 ffmpeg 管理：状态查询 / 下载 / 检测系统 PATH / 重置 / 进度订阅
+const ffmpegApi = {
+  status: () => ipcRenderer.invoke('ffmpeg:status'),
+  download: () => ipcRenderer.invoke('ffmpeg:download'),
+  detectPath: () => ipcRenderer.invoke('ffmpeg:detect-path'),
+  reset: () => ipcRenderer.invoke('ffmpeg:reset'),
+  onProgress: (callback) => {
+    const listener = (_event, data) => callback(data)
+    ipcRenderer.on('ffmpeg:progress', listener)
+    return () => ipcRenderer.removeListener('ffmpeg:progress', listener)
+  },
+}
+
 // v1.4.11-pre3 AI 底座：Provider 配置读写（密钥在主进程经 safeStorage 加密落盘）
 const aiConfig = {
   get: () => ipcRenderer.invoke('ai:get-config'),
@@ -266,6 +279,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   biliApi,
   lyricsApi,
+  ffmpegApi,
   // v1.4.13-pre14 原生确认框：交给主进程 dialog.showMessageBox，替代渲染层 window.confirm
   nativeDialog: {
     confirm: (options) => ipcRenderer.invoke('dialog:confirm', options),
