@@ -47,6 +47,9 @@ function unconfiguredHint(settings: AiSettings | null): string {
   if (settings?.source === 'workbuddy') {
     return '还没有可用的 AI：WorkBuddy 需要先选一个模型。到「设置 → AI 助手」选好模型即可使用。'
   }
+  if (settings?.source === 'trae') {
+    return '还没有可用的 AI：Trae 中国版需要先选一个模型。到「设置 → AI 助手」选好模型即可使用。'
+  }
   return '还没有可用的 AI：到「设置 → AI 助手」填入地址、模型与密钥，或改用 WorkBuddy 登录。'
 }
 
@@ -109,7 +112,9 @@ export default function DiscoverAiRecommend({ onPlayTrack }: Props) {
    * WorkBuddy 只要选了模型就算已配置，实际可用性由调用时的报错兜底。
    */
   const configured =
-    settings?.source === 'workbuddy'
+    settings?.source === 'trae'
+      ? !!settings.traeModel
+      : settings?.source === 'workbuddy'
       ? !!settings.wbModel
       : !!(settings?.baseUrl && settings?.apiKey && settings?.model)
 

@@ -6,6 +6,7 @@ name: Build Multi-Platform
 # 另增 Windows Rust（Tauri 2）版两个变体：
 #   - 含 ffmpeg（resources 内置 ffmpeg.exe）
 #   - 按需下载 ffmpeg
+# 以及 Linux Rust（Tauri 2）版：deb + AppImage，产物名带 -rust-linux 以免与 Electron 版冲突。
 # 触发：推送 v* tag，或手动运行（workflow_dispatch，仅构建产物、不发布）。
 on:
   push:
@@ -108,9 +109,17 @@ jobs:
         shell: bash
         run: |
           cd release-ondemand
-          if [ -f latest.yml ]; then mv latest.yml latest-ondemand.yml; fi
-          if [ -f latest-linux.yml ]; then mv latest-linux.yml latest-linux-ondemand.yml; fi
-          if [ -f latest-mac.yml ]; then rm latest-mac.yml; fi
+          # electron-updater 的 channel 文件命名是 <channel><平台后缀>.yml：
+          # channel=ondemand 时 Windows 读 ondemand.yml，Linux 读 ondemand-linux.yml /
+          # ondemand-linux-arm64.yml（不是 latest-ondemand.yml / latest-linux-ondemand.yml）。
+          for f in latest*.yml; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              latest-mac*.yml) rm -f "$f" ;;
+              latest.yml) mv "$f" ondemand.yml ;;
+              latest-linux*.yml) mv "$f" "ondemand-${f#latest-}" ;;
+            esac
+          done
           ls -la
 
       - name: Upload artifacts (按需 ffmpeg 变体，含 channel 更新清单)
@@ -197,9 +206,88 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # v1.5.1：Linux Rust（Tauri 2）版。渲染层同样复用 dist/，主进程为 src-tauri/。
+  # Tauri 2 会自动合并仓库里的 tauri.linux.conf.json（若存在）。
+  # 产物统一加 -rust-linux 标识，避免与 Electron 版 BiliMusic-<version>-amd64.deb 冲突。
+  build-rust-linux:
+    name: ubuntu-latest (Rust / Tauri)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            libxdo-dev
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Build Rust Linux deb
+        run: npx tauri build --bundles deb
+
+      # AppImage 打包依赖 Tauri 从 GitHub 下载 linuxdeploy / AppRun 工具链，
+      # 偶发网络问题不应阻断 deb 发布；已编译的 release 产物会直接复用。
+      - name: Build Rust Linux AppImage (best effort)
+        continue-on-error: true
+        run: npx tauri build --bundles appimage
+
+      - name: Stage Rust Linux artifacts
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          mkdir -p release
+          deb=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' | head -n 1)
+          if [ -z "$deb" ]; then
+            echo "Tauri deb 未生成"
+            exit 1
+          fi
+          cp "$deb" "release/BiliMusic-Setup-${v}-x64-rust-linux.deb"
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)
+          if [ -n "$appimage" ]; then
+            cp "$appimage" "release/BiliMusic-Setup-${v}-x64-rust-linux.AppImage"
+          else
+            echo "警告：AppImage 未生成，仅上传 deb"
+          fi
+          ls -la release
+
+      - name: Upload artifacts (Linux Rust)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-rust
+          path: |
+            release/*rust-linux*.deb
+            release/*rust-linux*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish GitHub Release
-    needs: [build, build-rust-windows]
+    needs: [build, build-rust-windows, build-rust-linux]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:

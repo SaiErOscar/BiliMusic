@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb", "appimage"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "category": "Music",
+    "shortDescription": "基于 Bilibili 的桌面音乐播放器",
+    "longDescription": "BiliMusic —— 基于 Bilibili 的桌面音乐播放器（Rust / Tauri 2 版）。",
+    "linux": {
+      "deb": {
+        "section": "sound",
+        "priority": "optional"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}

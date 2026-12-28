@@ -192,6 +192,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openColorPicker: (initialHex) => ipcRenderer.invoke('color-picker:open', initialHex),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
   checkForUpdate: () => ipcRenderer.invoke('updater:check'),
+  // v1.5.1：关闭「已有 Rust 版本」的更新提示（持久化到主进程 userData）
+  dismissRustPrompt: () => ipcRenderer.invoke('updater:rust-prompt-dismiss'),
   quitAndInstall: () => ipcRenderer.send('updater:quit-and-install'),
   applyRendererUpdate: () => ipcRenderer.send('updater:apply-now'),
   notifyRendererReady: () => ipcRenderer.send('updater:renderer-ready'),
@@ -276,6 +278,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     accounts: () => ipcRenderer.invoke('wb:accounts'),
     credits: (cred) => ipcRenderer.invoke('wb:credits', cred),
     lastCredits: () => ipcRenderer.invoke('wb:last-credits'),
+  },
+  // Trae 中国版：本机客户端 / CLI 登录态 / 模型 / chat / 积分（无网页登录，通道与 shim.js 的 traeApi 一致）
+  trae: {
+    localCredentials: () => ipcRenderer.invoke('trae:local-credentials'),
+    savedCredential: () => ipcRenderer.invoke('trae:saved-credential'),
+    saveCredential: (cred) => ipcRenderer.invoke('trae:save-credential', cred),
+    models: (region, token) => ipcRenderer.invoke('trae:models', region, token),
+    chat: (cred, model, messages, temperature) => ipcRenderer.invoke('trae:chat', cred, model, messages, temperature),
+    accounts: () => ipcRenderer.invoke('trae:accounts'),
+    credits: (cred) => ipcRenderer.invoke('trae:credits', cred),
+    lastCredits: () => ipcRenderer.invoke('trae:last-credits'),
   },
   biliApi,
   lyricsApi,

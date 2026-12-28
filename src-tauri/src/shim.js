@@ -95,6 +95,43 @@
     onProgress: function (cb) { return listen('ffmpeg:progress', cb); }
   };
 
+  var mvExportApi = {
+    exportMvSingle: function (payload, ownerTag) { return call('mv:exportSingle', [payload, ownerTag]); },
+    cancelMvExport: function (ownerTag) { return call('mv:cancel', [ownerTag]); },
+    onMvExportProgress: function (cb) { return listen('mv:export-progress', cb); }
+  };
+
+  var workbuddyApi = {
+    localCredentials: function () { return call('wb:local-credentials', []); },
+    savedCredential: function () { return call('wb:saved-credential', []); },
+    startLogin: function (region) { return call('wb:start-login', [region]); },
+    pollLogin: function (key) { return call('wb:poll-login', [key]); },
+    saveCredential: function (cred) { return call('wb:save-credential', [cred]); },
+    models: function (region, token) { return call('wb:models', [region, token]); },
+    chat: function (cred, model, messages, temperature) { return call('wb:chat', [cred, model, messages, temperature]); },
+    accounts: function () { return call('wb:accounts', []); },
+    credits: function (cred) { return call('wb:credits', [cred]); },
+    lastCredits: function () { return call('wb:last-credits', []); }
+  };
+
+  var traeApi = {
+    localCredentials: function () { return call('trae:local-credentials', []); },
+    savedCredential: function () { return call('trae:saved-credential', []); },
+    saveCredential: function (cred) { return call('trae:save-credential', [cred]); },
+    models: function (region, token) { return call('trae:models', [region, token]); },
+    chat: function (cred, model, messages, temperature) { return call('trae:chat', [cred, model, messages, temperature]); },
+    accounts: function () { return call('trae:accounts', []); },
+    credits: function (cred) { return call('trae:credits', [cred]); },
+    lastCredits: function () { return call('trae:last-credits', []); }
+  };
+
+  var migrationApi = {
+    detect: function () { return call('migration:detect', []); },
+    migrate: function () { return call('migration:migrate', []); },
+    dismiss: function () { return call('migration:dismiss', []); },
+    uninstallElectron: function () { return call('migration:uninstall-electron', []); }
+  };
+
   var api = {
     minimize: function () { send('window:minimize', []); },
     maximize: function () { send('window:maximize', []); },
@@ -165,6 +202,12 @@
     applyThemeIcon: function (themeId, mode) { return call('theme:apply-icon', [themeId, mode]); },
     biliApi: biliApi,
     lyricsApi: lyricsApi,
+    workbuddy: workbuddyApi,
+    trae: traeApi,
+    migration: migrationApi,
+    exportMvSingle: mvExportApi.exportMvSingle,
+    cancelMvExport: mvExportApi.cancelMvExport,
+    onMvExportProgress: mvExportApi.onMvExportProgress,
     nativeDialog: {
       confirm: function (options) { return call('dialog:confirm', [options]); }
     }

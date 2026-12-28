@@ -19,6 +19,8 @@ pub struct Core {
     pub http_long: Client,
     /// 本地流式代理端口（解决 WebView2 请求缺少 Referer / CORS 的问题）
     pub proxy_port: Arc<AtomicU16>,
+    /// 本地代理一次性随机 token（进程内固定，/proxy /mini /tray 都要校验）
+    pub proxy_token: Arc<String>,
     /// 是否正在退出（退出时允许窗口真正关闭）
     pub quitting: Arc<std::sync::atomic::AtomicBool>,
     /// 下载任务计数（用于取消 / 清理）
@@ -63,6 +65,11 @@ impl Core {
             http,
             http_long,
             proxy_port: Arc::new(AtomicU16::new(0)),
+            proxy_token: Arc::new(format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            )),
             quitting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             cancel_epoch: Arc::new(AtomicU64::new(0)),
             scan_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -126,6 +133,24 @@ impl Core {
     pub fn proxy_base(&self) -> String {
         let p = self.proxy_port.load(std::sync::atomic::Ordering::Relaxed);
         format!("http://127.0.0.1:{}", p)
+    }
+    /// 拼接带 token 的代理 URL（`/proxy?u=<encoded>&t=<token>`）。
+    pub fn proxy_url(&self, url: &str) -> String {
+        format!(
+            "{}/proxy?u={}&t={}",
+            self.proxy_base(),
+            urlencoding::encode(url),
+            self.proxy_token
+        )
+    }
+    /// 拼接带 token 的本地页面 URL（`/mini`、`/tray`）。
+    pub fn proxy_page_url(&self, path: &str) -> String {
+        format!(
+            "{}/{}?t={}",
+            self.proxy_base(),
+            path.trim_start_matches('/'),
+            self.proxy_token
+        )
     }
 }
 

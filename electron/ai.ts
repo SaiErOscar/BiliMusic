@@ -80,9 +80,10 @@ async function readConfig(): Promise<AiSettings> {
         updatedAt: raw.userProfile?.updatedAt || '',
       },
       persona: raw.persona || '',
-      source: raw.source === 'workbuddy' ? 'workbuddy' : 'provider',
+      source: raw.source === 'workbuddy' || raw.source === 'trae' ? raw.source : 'provider',
       wbRegion: raw.wbRegion === 'global' ? 'global' : 'cn',
       wbModel: raw.wbModel || '',
+      traeModel: raw.traeModel || '',
       /*
        * v1.4.13-pre11 API 记忆：每条记录的密钥与主密钥同等级（enc: 前缀 + DPAPI）。
        * 解不开的那条只丢密钥、保留地址与模型，用户仍能在下拉里看到并重新填。
@@ -135,9 +136,10 @@ async function writeConfig(cfg: AiSettings): Promise<void> {
     persona: String(cfg.persona || ''),
     // v1.4.13-pre6：这三个字段此前只在渲染层存在，读写两端都没落盘——
     // 于是 WorkBuddy 选完即丢、预设选择也活不过一次重启。
-    source: cfg.source === 'workbuddy' ? 'workbuddy' : 'provider',
+    source: cfg.source === 'workbuddy' || cfg.source === 'trae' ? cfg.source : 'provider',
     wbRegion: cfg.wbRegion === 'global' ? 'global' : 'cn',
     wbModel: String(cfg.wbModel || ''),
+    traeModel: String(cfg.traeModel || ''),
     /*
      * v1.4.13-pre11 API 记忆：逐条加密后再写盘。
      * 加密不可用时**不**降级成明文——宁可丢掉记忆里的密钥，
@@ -208,9 +210,10 @@ export function registerAiHandlers(): void {
         updatedAt: String(cfg?.userProfile?.updatedAt || ''),
       },
       persona: String(cfg?.persona || ''),
-      source: cfg?.source === 'workbuddy' ? 'workbuddy' : 'provider',
+      source: cfg?.source === 'workbuddy' || cfg?.source === 'trae' ? cfg.source : 'provider',
       wbRegion: cfg?.wbRegion === 'global' ? 'global' : 'cn',
       wbModel: String(cfg?.wbModel || ''),
+      traeModel: String(cfg?.traeModel || ''),
       // 原样透传；逐条加密在 writeConfig 里做
       savedApis: Array.isArray(cfg?.savedApis) ? cfg.savedApis : [],
     }

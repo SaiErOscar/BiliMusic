@@ -5,6 +5,34 @@
 
 ---
 
+## v1.5.1 — Electron 迁移引导 + Rust 版 MV 导出 / Trae 中国版 / Linux 构建
+
+**发布日期：2026-12-28**
+
+> 本版补齐 Rust 版缺口（MV 导出、WorkBuddy、Trae 中国版、Linux 构建与发布），并让 Electron 版用户知道已有更轻量的 Rust 版可迁移。
+
+### 新增
+
+- **Electron 版提示已有 Rust 版本**：Windows 上手动检查更新时，若最新 Release 含 Rust 安装包，提示「已有 Rust 版本，可前往 GitHub 下载」；支持「不再提示」，选择持久化在 userData。
+- **Rust 版完全迁移**：启动时检测已安装的 Electron 版，提供「完全迁移」——设置与凭据文件（`renderer-persistent-store.json`、`ai.json`、`webdav.json`、`workbuddy.json`、`trae.json` 等），以及 localStorage 中的歌单 / 收藏 / 最近播放 / 下载记录等全部数据；迁移后可一键卸载 Electron 版（Windows 调用其 NSIS 卸载程序静默卸载，Linux 走 `dpkg -r`）。
+- **Rust 版 MV 导出（Windows）**：隐藏 WebView2 舞台加载导出页，CapturePreview 取帧送 ffmpeg 合成，覆盖单曲 MV 导出、进度与取消。
+- **WorkBuddy 对齐上游 v5.43.4**（Electron + Rust 双版）：凭据刷新、模型目录与回落表、桌面端 auth 文件等与上游一致。
+- **Trae 中国版 AI 来源**（Electron + Rust 双版）：读取本机 Trae 中国版客户端 / CLI 登录态，仅国内版 personal cn；支持模型目录、对话、账号与积分查询。
+- **Rust 版支持 Linux 构建与发布**：产出 `.deb` 与 `.AppImage`（`-rust-linux` 标识）；CI 新增 `build-rust-linux` job；Linux 自动更新不做应用内安装，发现新版后打开 GitHub Release 页手动下载。Rust 版支持 Windows + Linux，不做 macOS。
+- **Rust 版 UI / 打包打磨**：NSIS 安装包美化与图标、应用 / 窗口图标、主题托盘图标、托盘右键弹窗（仿 Electron）、设置页两栏配平。
+
+### 修复
+
+- **均衡器面板显示**：滑条压住开关 / 预设 / 重置按钮的问题，为滑条增加独立容器，布局不再重叠。
+- **electron-updater 按需版 channel 清单文件名**：按需版按 channel 规则读取 `ondemand.yml`（Windows）与 `ondemand-linux*.yml`（Linux），CI 相应重命名，不再与内置版清单混淆。
+- **Unix 下下载的 ffmpeg 权限**：下载解压后的 ffmpeg 补 `0755` 可执行权限（Electron 与 Rust 版同步修复）。
+
+### 测试
+
+- 本地 `typecheck` / `lint` / `npm test` / `npm run build` 与 Rust `cargo check` 由发版流程统一验证。
+
+---
+
 ## v1.5.0 — ffmpeg 按需下载 + Windows Rust（Tauri 2）版首发
 
 **发布日期：2026-12-27**

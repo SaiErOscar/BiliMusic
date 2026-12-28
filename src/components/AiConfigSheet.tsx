@@ -15,12 +15,13 @@
  */
 import type { ReactNode } from 'react'
 
-export type AiSourceTab = 'direct' | 'wb-cn' | 'wb-global'
+export type AiSourceTab = 'direct' | 'wb-cn' | 'wb-global' | 'trae-cn'
 
 export const AI_TABS: { id: AiSourceTab; label: string }[] = [
   { id: 'direct', label: 'AI 直连' },
   { id: 'wb-cn', label: 'WorkBuddy 中国版' },
   { id: 'wb-global', label: 'WorkBuddy 国际版' },
+  { id: 'trae-cn', label: 'Trae 中国版' },
 ]
 
 /** 分页定义；id 泛型化后，连接来源与设置分区可共用同一个外壳 */

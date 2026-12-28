@@ -1,4 +1,6 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, net, shell } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
 import { emitUpdater, setUpdaterWindow, ulog } from './updaterBus'
 import {
   fetchManifest,
@@ -20,6 +22,51 @@ export { getActiveRendererRoot }
 
 let busy = false
 
+// ===== v1.5.1：已有 Rust 版本的提示（可「不再提示」，持久化在 userData） =====
+const RUST_PROMPT_FILE = () => path.join(app.getPath('userData'), 'rust-update-prompt.json')
+
+export function isRustPromptDismissed(): boolean {
+  try {
+    const raw = JSON.parse(fs.readFileSync(RUST_PROMPT_FILE(), 'utf8')) as { dismissed?: boolean }
+    return raw?.dismissed === true
+  } catch {
+    return false
+  }
+}
+
+export function dismissRustPrompt(): void {
+  try {
+    fs.mkdirSync(path.dirname(RUST_PROMPT_FILE()), { recursive: true })
+    fs.writeFileSync(RUST_PROMPT_FILE(), JSON.stringify({ dismissed: true }), 'utf8')
+  } catch {
+    /* 写盘失败不影响本次隐藏 */
+  }
+}
+
+/** 手动检查更新后调用：Windows 上若最新 Release 有 Rust 安装包，提示用户前往 GitHub 下载。 */
+export async function emitRustAvailableIfNeeded(): Promise<void> {
+  if (process.platform !== 'win32') return
+  if (isRustPromptDismissed()) return
+  let version = ''
+  let url = RELEASES_URL
+  try {
+    const resp = await net.fetch('https://api.github.com/repos/SaiErOscar/BiliMusic/releases/latest', {
+      headers: { 'User-Agent': 'BiliMusic', Accept: 'application/vnd.github+json' },
+    })
+    if (resp.ok) {
+      const rel = (await resp.json()) as { tag_name?: string; html_url?: string; assets?: { name?: string }[] }
+      const hasRust = Array.isArray(rel.assets) && rel.assets.some((a) => typeof a.name === 'string' && a.name.includes('-rust-'))
+      if (hasRust) {
+        version = String(rel.tag_name || '').replace(/^v/, '')
+        if (rel.html_url) url = rel.html_url
+      }
+    }
+  } catch {
+    /* 网络失败时仍用 Release 页兜底 */
+  }
+  emitUpdater({ type: 'rust-available', version, url })
+}
+
 // 整包自动更新依赖系统级安装器与签名：mac 未签名不可用，鸿蒙非 Electron 安装器。
 function canAutoUpdateShell(): boolean {
   if (process.platform === 'darwin') return false
@@ -40,7 +87,8 @@ function loadAutoUpdater(): Promise<AutoUpdater> {
       updater.autoInstallOnAppQuit = true
       // v1.5.0：ffmpeg 双变体各自跟随自己的更新清单。
       // bundled 读 latest.yml（默认）；按需版切到 'ondemand' channel，
-      // electron-updater 会改读 latest-ondemand.yml（CI 随 Release 一并发布，
+      // electron-updater 按 <channel><平台后缀>.yml 读取（Windows: ondemand.yml，
+      // Linux: ondemand-linux.yml / ondemand-linux-arm64.yml，CI 随 Release 一并发布，
       // 描述 -ondemand 安装包）——按需版用户更新后仍是按需版，不会被换装成内置版。
       if (isFfmpegManaged()) {
         updater.channel = 'ondemand'
@@ -124,8 +172,13 @@ export function initUpdates(opts: {
   setUpdaterWindow(opts.window)
   initOtaUpdater({ bundledRendererRoot: opts.bundledRendererRoot, reload: opts.reload })
 
-  ipcMain.handle('updater:check', () => {
-    void checkForUpdates(true)
+  ipcMain.handle('updater:check', async () => {
+    await checkForUpdates(true)
+    await emitRustAvailableIfNeeded()
+  })
+  ipcMain.handle('updater:rust-prompt-dismiss', () => {
+    dismissRustPrompt()
+    return { ok: true }
   })
   ipcMain.on('updater:quit-and-install', () => {
     if (canAutoUpdateShell()) void loadAutoUpdater().then((u) => u.quitAndInstall())

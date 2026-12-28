@@ -1,10 +1,10 @@
 ![BiliMusic Logo](./src/assets/icon.png)
 
-![version](https://img.shields.io/badge/version-v1.5.0-2C2C2C?colorA=B03A2E&style=flat)
+![version](https://img.shields.io/badge/version-v1.5.1-2C2C2C?colorA=B03A2E&style=flat)
 ![electron](https://img.shields.io/badge/Electron-36-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 ![react](https://img.shields.io/badge/React-19-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 ![typescript](https://img.shields.io/badge/TypeScript-5.8-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
-![platform](https://img.shields.io/badge/Windows-HarmonyOS-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
+![platform](https://img.shields.io/badge/Windows-Linux-HarmonyOS-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 ![license](https://img.shields.io/badge/license-GPL--3.0-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 
 ## 目录
@@ -20,6 +20,8 @@
 * [快速开始](#快速开始)
 
 * [桌面端构建](#桌面端构建)
+
+* [构建工具链](#构建工具链)
 
 * [HarmonyOS PC](#harmonyos-pc)
 
@@ -306,6 +308,19 @@ npm run electron:build
 
 CI 自动构建：推送 `v*` 格式的 tag 即可触发 GitHub Actions 三平台并行构建并发布 Release。
 
+### 支持平台
+
+* **Electron 版**：Windows / macOS / Linux
+* **Rust（Tauri 2）版**：Windows + Linux（**不做 macOS**）；Linux 产物为 `.deb` 与 `.AppImage`，应用内更新在 Linux 上走手动下载页
+* **HarmonyOS PC**：独立工程，见下节
+
+### 构建工具链
+
+Rust 工具链的位置与 Linux 构建依赖见 [docs/BUILD-TOOLCHAIN.md](./docs/BUILD-TOOLCHAIN.md)。要点：
+
+* **Windows**：Rust 工具链固定在 `D:\rust`（`cargo` / `rustup` / `mingw64` 三件套，GNU 工具链，`D:\rust\cargo\config.toml` 配置链接器），**永久保留供调试用，不要删除**。
+* **Linux**：Rust 工具链位于 `~/.cargo`（`cargo` / `rustc`，crates 镜像 rsproxy.cn 配在 `~/.cargo/config.toml`）；构建前需安装 Tauri 依赖：`libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libsoup-3.0-dev`、`librsvg2-dev`、`libayatana-appindicator3-dev`、`libxdo-dev`。
+
 ## HarmonyOS PC
 
 鸿蒙 PC Electron 工程位于 `platform/HarmonyOS`。
@@ -385,6 +400,10 @@ BiliMusic
 
 ├─ scripts/                构建、鸿蒙同步脚本
 
+├─ src-tauri/              Rust（Tauri 2）桌面客户端（Windows / Linux）
+
+├─ docs/                   更新日志、路线图与构建文档
+
 ├─ platform/HarmonyOS/     鸿蒙 PC Electron 工程
 
 └─ release/                安装包输出
@@ -406,7 +425,7 @@ BiliMusic
 
 完整的版本规划与子版本进度见 [docs/ROADMAP.md](./docs/ROADMAP.md)。
 
-当前已交付至 v1.4.20（v1.4 收官：MCP 外部 Agent 接入、内置 Wiki、关于项目、计划任务开机自启、新手引导）。下一版规划见 ROADMAP。
+当前已交付至 v1.5.1（Electron 迁移引导 + Rust 版 MV 导出 / Trae 中国版来源 / Linux 构建）。下一版规划见 ROADMAP。
 
 ## 免责声明
 

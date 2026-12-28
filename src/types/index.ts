@@ -328,12 +328,15 @@ export interface AiSettings extends AiProviderConfig {
    * v1.4.13-pre4 AI 来源：
    * - provider：走下方 baseUrl + apiKey 的 OpenAI 兼容服务
    * - workbuddy：走 WorkBuddy 账号（本地凭据或网页登录），模型名用 wbModel
+   * - trae：走 Trae 中国版本机客户端 / CLI 登录态，模型名用 traeModel
    */
-  source?: 'provider' | 'workbuddy'
+  source?: 'provider' | 'workbuddy' | 'trae'
   /** WorkBuddy 区域（决定走国内还是国际网关） */
   wbRegion?: 'cn' | 'global'
   /** WorkBuddy 模型 id */
   wbModel?: string
+  /** Trae 中国版模型 id（仅 source === 'trae' 时使用） */
+  traeModel?: string
   /**
    * v1.4.13-pre11 API 记忆：用户保存过的每一套直连配置。
    *

@@ -190,6 +190,7 @@ export async function generateTrackInsight(options: GenerateTrackInsightOptions)
 export function isAiConfigured(settings: AiSettings | null | undefined): boolean {
   if (!settings) return false
   if (settings.source === 'workbuddy') return !!settings.wbModel
+  if (settings.source === 'trae') return !!settings.traeModel
   return !!(settings.baseUrl && settings.apiKey && settings.model)
 }
 

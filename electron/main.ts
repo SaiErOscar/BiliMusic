@@ -17,6 +17,7 @@ import { registerNativeDialogHandlers } from './nativeDialog'
 import { registerAiHandlers } from './ai'
 import { registerProfileHandlers } from './profile'
 import { registerWorkBuddyHandlers } from './workbuddy'
+import { registerTraeHandlers } from './trae'
 import { registerMvExportHandlers, killMvExportChildren } from './mvExport'
 import { registerMcpHandlers, stopMcpServer } from './mcpServer'
 import { registerAutoStartHandlers } from './autostart'
@@ -926,6 +927,8 @@ app.whenReady().then(() => {
   registerProfileHandlers()
   // v1.4.13-pre4 WorkBuddy 国内/国际版（本地凭据 + 网页登录 + 模型列表 + chat）
   registerWorkBuddyHandlers()
+  // Trae 中国版（本机客户端/CLI 登录态 + 模型列表 + chat + 积分，无网页登录）
+  registerTraeHandlers()
   // v1.4.20：外部 Agent 接入（MCP 本地服务，由渲染层开关控制）+ 开机自启（计划任务）
   registerMcpHandlers({ getWindow: () => mainWindow })
   registerAutoStartHandlers()

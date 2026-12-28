@@ -85,6 +85,16 @@ export function checkVisionCapability(model: string | undefined, source?: string
     }
   }
 
+  if (source === 'trae') {
+    // Trae 中国版走本机客户端登录态的 agent-v3 通道，模型多模态能力由账号侧决定，
+    // 本地无法确认；按「不确定就不放行」保守禁用，避免图片被静默忽略
+    return {
+      supported: false,
+      reason: 'Trae 中国版当前按纯文本通道接入，无法确认所选模型是否支持图片输入，因此不开放发送。'
+        + '如需发送图片，请改用支持视觉的 AI 直连模型（如 gpt-4o、qwen-vl 系列）。',
+    }
+  }
+
   if (!name) {
     return { supported: false, reason: '还没有选择模型，无法判断是否支持图片输入。请先在「连接设置」里配置模型。' }
   }

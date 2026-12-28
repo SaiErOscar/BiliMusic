@@ -97,3 +97,5 @@ build/icon.ico
 /src-tauri/gen/
 /src-tauri/ffmpeg/
 
+
+dsh-connect-trae/

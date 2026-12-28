@@ -759,7 +759,7 @@ fn ensure_lyric_window(app: &AppHandle, core: &Core) -> Option<WebviewWindow> {
         eprintln!("[mini] 本地代理端口尚未就绪，无法创建桌面歌词窗");
         return None;
     }
-    let url = match format!("http://127.0.0.1:{}/mini", port).parse() {
+    let url = match core.proxy_page_url("/mini").parse() {
         Ok(u) => u,
         Err(e) => {
             eprintln!("[mini] 歌词窗 URL 解析失败: {e}");
@@ -974,13 +974,23 @@ fn tray_state(app: &AppHandle, core: &Core) -> Value {
 
 fn handle_tray_command(app: &AppHandle, cmd: &str) {
     match cmd {
-        "toggle-lyric" => toggle_lyric(app),
-        "unlock-lyric" => unlock_lyric(app),
-        "show-window" => crate::show_main(app),
+        "toggle-lyric" => {
+            toggle_lyric(app);
+            crate::tray_popup::hide_tray_popup(app);
+        }
+        "unlock-lyric" => {
+            unlock_lyric(app);
+            crate::tray_popup::hide_tray_popup(app);
+        }
+        "show-window" => {
+            crate::show_main(app);
+            crate::tray_popup::hide_tray_popup(app);
+        }
         "quit" => {
             let core = core_of(app);
             core.quitting.store(true, Ordering::Relaxed);
             destroy_lyric_window(app);
+            crate::tray_popup::hide_tray_popup(app);
             app.exit(0);
         }
         other => {

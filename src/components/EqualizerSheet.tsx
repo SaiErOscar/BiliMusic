@@ -150,17 +150,19 @@ export default function EqualizerSheet({ value, onChange, onClose }: Props) {
             {EQ_BANDS.map((freq, index) => (
               <div className="eq-band" key={freq}>
                 <span className="eq-band__value">{formatGain(gains[index])}</span>
-                <input
-                  className="eq-band__range"
-                  type="range"
-                  min={EQ_MIN_GAIN_DB}
-                  max={EQ_MAX_GAIN_DB}
-                  step={0.5}
-                  value={gains[index]}
-                  aria-label={'频段 ' + bandLabel(freq) + ' Hz'}
-                  title={bandLabel(freq) + ' Hz：' + formatGain(gains[index]) + ' dB'}
-                  onChange={(e) => onChange(applyEqualizerBand(current, index, Number(e.target.value)))}
-                />
+                <div className="eq-band__slider">
+                  <input
+                    className="eq-band__range"
+                    type="range"
+                    min={EQ_MIN_GAIN_DB}
+                    max={EQ_MAX_GAIN_DB}
+                    step={0.5}
+                    value={gains[index]}
+                    aria-label={'频段 ' + bandLabel(freq) + ' Hz'}
+                    title={bandLabel(freq) + ' Hz：' + formatGain(gains[index]) + ' dB'}
+                    onChange={(e) => onChange(applyEqualizerBand(current, index, Number(e.target.value)))}
+                  />
+                </div>
                 <span className="eq-band__label">{bandLabel(freq)}</span>
               </div>
             ))}

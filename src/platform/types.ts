@@ -138,6 +138,20 @@ export interface WorkBuddyAccount {
   active: boolean
 }
 
+/**
+ * Trae 中国版能力：本机客户端 / CLI 登录态、模型列表、chat、积分。
+ * 与 WorkBuddy 不同，Trae 不提供网页登录流程（没有 startLogin / pollLogin）。
+ * 类型直接从 electron.d.ts 的 electronAPI.trae 推导，避免两处漂移。
+ */
+export type PlatformTrae = NonNullable<Window['electronAPI']['trae']>
+
+/**
+ * v1.5.1：从旧 Electron 版「完全迁移」到 Rust 版（检测 / 迁移 / 不再提示 / 卸载 Electron）。
+ * 仅 Rust/Tauri 版 shim 暴露；Electron 版自身与移动端缺失即 undefined，调用方按能力探测。
+ * 类型直接从 electron.d.ts 的 electronAPI.migration 推导，避免两处漂移。
+ */
+export type PlatformMigration = NonNullable<Window['electronAPI']['migration']>
+
 export interface PlatformAiConfig {
   get: () => Promise<AiSettings>
   set: (config: AiSettings) => Promise<{ ok: boolean }>
@@ -216,6 +230,7 @@ export type PlatformUpdater = Pick<
   Window['electronAPI'],
   | 'getAppVersion'
   | 'checkForUpdate'
+  | 'dismissRustPrompt'
   | 'quitAndInstall'
   | 'applyRendererUpdate'
   | 'onUpdaterEvent'
@@ -409,6 +424,10 @@ export interface Platform {
   userProfile?: PlatformUserProfile
   /** v1.4.13-pre4 WorkBuddy 国内/国际版 */
   workbuddy?: PlatformWorkBuddy
+  /** Trae 中国版（本机客户端 / CLI 登录态，桌面专属；缺失即视为不支持） */
+  trae?: PlatformTrae
+  /** v1.5.1 从旧 Electron 版完全迁移（仅 Rust 版提供；缺失即视为不适用） */
+  migration?: PlatformMigration
   /** v1.4.13-pre14 原生确认框（dialog.showMessageBox），非桌面端缺失即降级 window.confirm */
   nativeDialog?: PlatformNativeDialog
   /** v1.4.20 外部 Agent 接入（MCP 本地服务） */

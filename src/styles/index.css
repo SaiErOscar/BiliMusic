@@ -5787,7 +5787,9 @@ body {
 
 /* ===== v1.4.13-pre11 WorkBuddy 账号池 ===== */
 
-.wb-account {
+/* Trae 中国版面板复用同一套账号行零件，仅别名一份以区分语义 */
+.wb-account,
+.trae-account {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5797,7 +5799,8 @@ body {
   font-size: 12px;
 }
 
-.wb-account strong {
+.wb-account strong,
+.trae-account strong {
   font-weight: 600;
   max-width: 40%;
   overflow: hidden;
@@ -5805,7 +5808,8 @@ body {
   white-space: nowrap;
 }
 
-.wb-account em {
+.wb-account em,
+.trae-account em {
   font-style: normal;
   opacity: 0.62;
 }
@@ -5836,6 +5840,7 @@ body {
 .wb-panel .wb-row,
 .wb-panel .wb-head,
 .wb-account strong,
+.trae-account strong,
 .wb-panel strong {
   color: var(--color-foreground);
 }
@@ -5843,6 +5848,7 @@ body {
 .ai-sheet__hint,
 .ai-sheet__saved-item em,
 .wb-account em,
+.trae-account em,
 .wb-panel em {
   color: var(--color-muted-foreground);
   opacity: 1;
@@ -5885,6 +5891,7 @@ body {
 [data-theme='light'] .ai-sheet__hint,
 [data-theme='light'] .ai-sheet__saved-item em,
 [data-theme='light'] .wb-account em,
+[data-theme='light'] .trae-account em,
 [data-theme='light'] .wb-panel em {
   color: #6b6b70;
 }
@@ -5894,7 +5901,8 @@ body {
 }
 
 [data-theme='light'] .ai-sheet__saved,
-[data-theme='light'] .wb-account {
+[data-theme='light'] .wb-account,
+[data-theme='light'] .trae-account {
   border-color: rgba(0, 0, 0, 0.1);
 }
 
@@ -6828,12 +6836,28 @@ span.eq-preset {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * v1.5.1 修复：旧写法用 rotate(-90deg) + 负上下外边距（-55px）把旋转后的布局盒
+ * 「缩回去」。但被旋转的盒子仍按未旋转的 132×22 参与布局，不同平台/滚动容器下
+ * 负外边距会把整列高度算塌，滑条溢出并压住开关、预设胶囊和底部按钮。
+ * 改为固定高度容器 + 绝对居中旋转：布局只认容器高度，旋转只影响绘制。
+ */
+.eq-band__slider {
+  position: relative;
+  width: 100%;
+  height: 132px;
+  flex: none;
+}
+
 .eq-band__range {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   /* 旋转后：宽 = 柱高，高 = 柱宽 */
   width: 132px;
   height: 22px;
-  margin: calc((132px - 22px) / -2) 0;
-  transform: rotate(-90deg);
+  margin: 0;
+  transform: translate(-50%, -50%) rotate(-90deg);
   accent-color: var(--color-primary);
   cursor: pointer;
 }
@@ -6888,6 +6912,48 @@ span.eq-preset {
 [data-theme='light'] .eq-switch--on {
   background: var(--color-primary);
   border-color: var(--color-primary);
+}
+
+/* v1.5.1：关于分组里的「已有 Rust 版本」更新提示 */
+.settings-rust-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: var(--color-primary-light);
+}
+.settings-rust-prompt__text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 240px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-foreground);
+}
+.settings-rust-prompt__actions {
+  display: inline-flex;
+  gap: 8px;
+  flex: none;
+}
+.settings-rust-prompt__actions button {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: 600 12px/1 var(--font-body);
+  cursor: pointer;
+}
+.settings-rust-prompt__actions .settings-rust-prompt__dismiss {
+  border-color: var(--color-border);
+  background: transparent;
+  color: var(--color-muted-foreground);
 }
 
 /* ===== v1.4.15-pre4 分享二维码抽屉（只补 share-qr__* 零件，外壳复用 ai-sheet__*） ===== */
@@ -7531,3 +7597,17 @@ span.eq-preset {
 .mcp-status { font-size: 12px; color: var(--color-muted-foreground); }
 .mcp-status--on { color: #34c759; font-weight: 700; }
 .mcp-hint { font-size: 12px; color: var(--color-muted-foreground); line-height: 1.6; }
+
+/* v1.5.1 从旧 Electron 版「完全迁移」弹窗（复用 about-modal 外壳） */
+.migration-modal { width: min(560px, calc(100vw - 40px)); }
+.migration-modal .about-modal__section ul { gap: 8px; }
+.migration-modal .about-modal__section li { display: flex; align-items: flex-start; gap: 6px; }
+.migration-modal .about-modal__section li svg { flex: 0 0 auto; margin-top: 3px; color: #ff375f; }
+.migration-modal .about-modal__section p.migration-hint { margin-top: 10px; font-size: 12px; }
+.migration-modal .about-modal__section p.migration-done { display: flex; align-items: flex-start; gap: 6px; color: #22a06b; font-weight: 600; }
+.migration-modal .about-modal__section p.migration-done svg { flex: 0 0 auto; margin-top: 3px; }
+.migration-modal .about-modal__section p.migration-ok { color: #22a06b; }
+.migration-modal .about-modal__section p.migration-error { color: #d14343; word-break: break-all; }
+[data-theme="dark"] .migration-modal .about-modal__section p.migration-error { color: #ff6b6b; }
+.migration-modal .about-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.migration-modal .about-btn.migration-dismiss { margin-right: auto; }

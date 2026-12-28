@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "BiliMusic main window capabilities",
-  "windows": ["main", "login", "mini", "tray-popup", "color-picker"],
+  "windows": ["main", "login", "mini", "tray-popup", "color-picker", "mv-stage"],
   "remote": {
     "urls": ["http://127.0.0.1:*"]
   },

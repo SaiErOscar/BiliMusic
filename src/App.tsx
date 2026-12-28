@@ -14,6 +14,7 @@ import LoginDialog from '@/components/LoginDialog'
 import GlobalShareSheet from '@/components/GlobalShareSheet'
 import { McpBridge } from '@/hooks/useMcpBridge'
 import { OnboardingGate } from '@/components/OnboardingModal'
+import MigrationGate from '@/components/MigrationGate'
 import StorageWarning from '@/components/StorageWarning'
 import MainLayout from '@/components/layout/MainLayout'
 import Discover from '@/pages/Discover'
@@ -96,6 +97,7 @@ export default function App() {
             <StorageWarning />
             <McpBridge />
             <OnboardingGate />
+            <MigrationGate />
           </AddToPlaylistProvider>
         </NowPlayingProvider>
       </PlayerProvider>

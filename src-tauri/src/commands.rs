@@ -152,7 +152,11 @@ async fn dispatch(app: &AppHandle, channel: &str, args: &[Value]) -> Result<Valu
             Ok(json!(ok))
         }
 
-        "theme:apply-icon" => Ok(json!({ "ok": true })),
+        "theme:apply-icon" => {
+            let theme_id = arg_str(args, 0).unwrap_or_else(|| "default".to_string());
+            let mode = arg_str(args, 1).unwrap_or_else(|| "dark".to_string());
+            Ok(crate::tray_popup::apply_themed_icons(app, &theme_id, &mode))
+        }
 
         // ===== B 站 =====
         "bili:fetchBiliJson" => {
@@ -345,6 +349,15 @@ async fn dispatch(app: &AppHandle, channel: &str, args: &[Value]) -> Result<Valu
             if let Some(r) = crate::mcp::handle(app, &core, channel, args).await {
                 return r;
             }
+            if let Some(r) = crate::workbuddy::handle(app, &core, channel, args).await {
+                return r;
+            }
+            if let Some(r) = crate::trae::handle(app, &core, channel, args).await {
+                return r;
+            }
+            if let Some(r) = crate::migration::handle(app, &core, channel, args).await {
+                return r;
+            }
             Err(format!("未实现的 IPC 通道：{}", channel))
         }
     }
@@ -388,8 +401,7 @@ pub(crate) fn semver_gt(a: &str, b: &str) -> bool {
 }
 
 fn rewrite_cdn_urls(core: &Core, v: Value) -> Value {
-    let base = core.proxy_base();
-    fn walk(base: &str, v: Value) -> Value {
+    fn walk(core: &Core, v: Value) -> Value {
         match v {
             Value::String(s) => {
                 if s.starts_with("http://") || s.starts_with("https://") {
@@ -400,32 +412,42 @@ fn rewrite_cdn_urls(core: &Core, v: Value) -> Value {
                                 .iter()
                                 .any(|suf| h.ends_with(suf));
                             if is_cdn {
-                                return Value::String(format!("{}/proxy?u={}", base, urlencoding::encode(&s)));
+                                return Value::String(core.proxy_url(&s));
                             }
                         }
                     }
                 }
                 Value::String(s)
             }
-            Value::Array(arr) => Value::Array(arr.into_iter().map(|x| walk(base, x)).collect()),
+            Value::Array(arr) => Value::Array(arr.into_iter().map(|x| walk(core, x)).collect()),
             Value::Object(map) => {
                 let mut out = serde_json::Map::new();
                 for (k, val) in map {
-                    out.insert(k, walk(base, val));
+                    out.insert(k, walk(core, val));
                 }
                 Value::Object(out)
             }
             other => other,
         }
     }
-    walk(&base, v)
+    walk(core, v)
 }
 
 pub fn unwrap_proxy_url(core: &Core, u: &str) -> String {
-    let prefix = format!("{}/proxy?u=", core.proxy_base());
-    if let Some(rest) = u.strip_prefix(&prefix) {
-        if let Ok(decoded) = urlencoding::decode(rest) {
-            return decoded.into_owned();
+    // 兼容旧格式 `u=<encoded>` 与带 token 的新格式 `u=<encoded>&t=<token>`：
+    // 直接按 URL 解析取 `u` 参数，token 自动被忽略。
+    let port = core.proxy_port.load(std::sync::atomic::Ordering::Relaxed);
+    if let Ok(parsed) = url::Url::parse(u) {
+        if parsed.scheme() == "http"
+            && parsed.host_str() == Some("127.0.0.1")
+            && parsed.port() == Some(port)
+            && parsed.path() == "/proxy"
+        {
+            for (k, v) in parsed.query_pairs() {
+                if k == "u" {
+                    return v.into_owned();
+                }
+            }
         }
     }
     u.to_string()

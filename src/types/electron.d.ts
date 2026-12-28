@@ -385,6 +385,85 @@ export interface WebdavResult {
   message?: string
 }
 
+/** Trae 中国版凭据（与 electron/trae.ts 的 TraeCredential 同形） */
+export type TraeEdition = 'cn'
+export type TraeCredentialSource = 'desktop' | 'cli' | 'saved'
+
+export interface TraeUidFusionInfo {
+  businessUid?: string
+  oldUid?: string
+  newUid?: string
+  businessStatus?: number
+}
+
+export interface TraeCredential {
+  accessToken: string
+  refreshToken?: string
+  userId: string
+  accountName?: string
+  tenantId?: string
+  host: string
+  userRegion?: string
+  uidFusionInfo?: TraeUidFusionInfo
+  expiresAtMs: number
+  refreshExpiresAtMs?: number
+  edition: TraeEdition
+  source: TraeCredentialSource
+}
+
+export interface TraeAccount {
+  id: string
+  accountName: string
+  userId: string
+  edition: TraeEdition
+  source: TraeCredentialSource
+  expiresAtMs: number
+  refreshExpiresAtMs?: number
+  active: boolean
+}
+
+/** trae:save-credential 回执（Trae 无网页登录流程，故无 login/poll 结果类型） */
+export interface TraeSaveResult {
+  ok: boolean
+  message?: string
+}
+
+/** trae:credits 回执；上游不提供时为 null */
+export type TraeCredits = { remaining: number; used: number } | null
+
+/**
+ * v1.5.1：从旧 Electron 版「完全迁移」到 Rust 版（仅 Rust/Tauri 版 shim 暴露）。
+ * 对应 src-tauri/src/migration.rs 的 migration:detect 返回。
+ */
+export interface MigrationDetectResult {
+  electronPresent: boolean
+  electronInstalled: boolean
+  electronAppPath: string
+  uninstaller: string
+  electronDataDir: string
+  migrated: boolean
+  dismissed: boolean
+  shouldPrompt: boolean
+  platform: string
+}
+
+/** migration:migrate 返回：复制了哪些文件、localStorage 全量键值、未能迁移的项目 */
+export interface MigrationMigrateResult {
+  ok: boolean
+  copied: string[]
+  skipped: string[]
+  /** 旧版 Chromium localStorage 的键值（歌单/我喜欢/最近播放/下载记录等），由渲染层写入本版 localStorage */
+  localStorage: Record<string, string>
+  localStorageCount: number
+  electronDataDir: string
+}
+
+/** migration:uninstall-electron 返回 */
+export interface MigrationUninstallResult {
+  ok: boolean
+  message?: string
+}
+
 // 统一更新事件（整包 electron-updater + 渲染热补丁共用此通道）
 export type UpdaterEvent =
   | { type: 'checking' }
@@ -398,6 +477,8 @@ export type UpdaterEvent =
   | { type: 'renderer-ready-to-apply'; version: string }
   /** v1.4.14-pre1：OTA 已套用，实际生效版本变化（外壳版本不变，界面据此刷新） */
   | { type: 'version-changed'; version: string }
+  /** v1.5.1：手动检查更新后提示已有 Rust 版本（Windows） */
+  | { type: 'rust-available'; version?: string; url?: string }
   | { type: 'error'; message: string }
 
 declare global {
@@ -436,6 +517,8 @@ declare global {
       openColorPicker?: (initialHex?: string) => Promise<string | null>
       getAppVersion?: () => Promise<string>
       checkForUpdate?: () => Promise<void>
+      /** v1.5.1：关闭「已有 Rust 版本」提示（不再提示） */
+      dismissRustPrompt?: () => Promise<{ ok: boolean }>
       quitAndInstall?: () => void
       applyRendererUpdate?: () => void
       notifyRendererReady?: () => void
@@ -486,6 +569,24 @@ declare global {
         /** v1.4.13-pre11 积分；上游不提供时为 null */
         credits: (cred: unknown) => Promise<{ remaining: number; used: number } | null>
         lastCredits: () => Promise<number>
+      }
+      /** Trae 中国版：本机客户端 / CLI 登录态 + 模型 + chat + 积分（无网页登录） */
+      trae?: {
+        localCredentials: () => Promise<TraeCredential[]>
+        savedCredential: () => Promise<TraeCredential | null>
+        saveCredential: (cred: TraeCredential) => Promise<TraeSaveResult>
+        models: (region: string, token: string) => Promise<{ id: string; name: string }[]>
+        chat: (cred: TraeCredential, model: string, messages: unknown[], temperature?: number) => Promise<string>
+        accounts: () => Promise<TraeAccount[]>
+        credits: (cred: TraeCredential) => Promise<TraeCredits>
+        lastCredits: () => Promise<number>
+      }
+      /** v1.5.1：从旧 Electron 版完全迁移（仅 Rust/Tauri 版 shim 暴露；Electron 版自身不提供） */
+      migration?: {
+        detect: () => Promise<MigrationDetectResult>
+        migrate: () => Promise<MigrationMigrateResult>
+        dismiss: () => Promise<{ ok: boolean }>
+        uninstallElectron: () => Promise<MigrationUninstallResult>
       }
       /** v1.4.13-pre1 用户画像：外部文件编辑 + 学习记录 */
       userProfile?: {

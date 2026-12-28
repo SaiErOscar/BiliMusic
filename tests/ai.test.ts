@@ -45,8 +45,8 @@ describe('AI 预设（OpenAI 兼容 + DeepSeek）', () => {
     expect(ids.length).toBeGreaterThanOrEqual(2)
     for (const p of AI_PRESETS) {
       expect(p.label.length).toBeGreaterThan(0)
-      // WorkBuddy 是预设但不是一个 baseUrl（走面板登录），其余必须是 https 地址
-      if (p.id === 'workbuddy') continue
+      // WorkBuddy / Trae 中国版是预设但不是 OpenAI 兼容 baseUrl（走各自面板选账号与模型），其余必须是 https 地址
+      if (p.id === 'workbuddy' || p.id === 'trae') continue
       expect(p.baseUrl.startsWith('https://')).toBe(true)
       expect(p.model.length).toBeGreaterThan(0)
     }

@@ -4,7 +4,7 @@
  * 从 Settings.tsx 抽出：CI 在 Windows 上以 CRLF 检出（每行多 1 字节），
  * 原文件在 LF 下刚好 <72KB、CRLF 下 72.45KB 触发体积守卫；抽出本分组留出余量。
  */
-import { Info, RefreshCw, BookOpen, HardDrive, Github, Trash2, Settings as SettingsIcon, Film } from 'lucide-react'
+import { Info, RefreshCw, BookOpen, HardDrive, Github, Trash2, Settings as SettingsIcon, Film, Sparkles } from 'lucide-react'
 import { SettingsGroup, SettingsRow } from '@/pages/settingsControls'
 
 export interface SettingsAboutSectionProps {
@@ -20,6 +20,10 @@ export interface SettingsAboutSectionProps {
   onShowAboutProject: () => void
   /** 按需版（managed）才传入：含 ffmpeg 的版本不显示「ffmpeg 管理」入口 */
   onShowFfmpeg?: () => void
+  /** v1.5.1：Electron 手动检查更新后，主进程若发现最新 Release 有 Rust 版则给出提示 */
+  rustPrompt?: { version?: string; url?: string } | null
+  onOpenRustDownload?: () => void
+  onDismissRustPrompt?: () => void
   onClearCache: () => void
 }
 
@@ -35,6 +39,9 @@ export function SettingsAboutSection({
   onShowBackup,
   onShowAboutProject,
   onShowFfmpeg,
+  rustPrompt,
+  onOpenRustDownload,
+  onDismissRustPrompt,
   onClearCache,
 }: SettingsAboutSectionProps) {
   return (
@@ -82,6 +89,22 @@ export function SettingsAboutSection({
         {cacheMsg && <span className="settings-hint">{cacheMsg}</span>}
         {updateStatus && <span>{updateStatus}</span>}
       </div>
+      {rustPrompt && (
+        <div className="settings-rust-prompt">
+          <span className="settings-rust-prompt__text">
+            <Sparkles size={14} />
+            已有 Rust 版本{rustPrompt.version ? ` v${rustPrompt.version}` : ''}，更轻量，可前往 GitHub 下载
+          </span>
+          <div className="settings-rust-prompt__actions">
+            <button type="button" onClick={onOpenRustDownload}>
+              前往 GitHub 下载
+            </button>
+            <button type="button" className="settings-rust-prompt__dismiss" onClick={onDismissRustPrompt}>
+              不再提示
+            </button>
+          </div>
+        </div>
+      )}
     </SettingsGroup>
   )
 }

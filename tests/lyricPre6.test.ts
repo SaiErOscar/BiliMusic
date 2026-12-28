@@ -84,8 +84,11 @@ describe('CI 不再发布安卓', () => {
   })
 
   it('release 不再依赖 android', () => {
-    // v1.5.0 起 release 额外依赖 Windows Rust 构建 job，但依然不依赖 android
-    expect(wf).toMatch(/needs: \[build(, build-rust-windows)?\]/)
+    // v1.5.0 起 release 额外依赖 Windows Rust 构建 job；v1.5.1 再增 Linux Rust，但依然不依赖 android
+    expect(wf).toMatch(/needs: \[build[^\]]*\]/)
+    expect(wf).toMatch(/needs: \[build[^\]]*build-rust-windows[^\]]*\]/)
+    expect(wf).toMatch(/needs: \[build[^\]]*build-rust-linux[^\]]*\]/)
+    expect(wf).not.toMatch(/needs: \[build[^\]]*android[^\]]*\]/)
     expect(wf).not.toMatch(/needs: \[build, android\]/)
   })
 

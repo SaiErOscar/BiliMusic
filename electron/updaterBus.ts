@@ -17,6 +17,8 @@ export type UpdaterEvent =
    * 若只听外壳版本，热重载后版本号看起来永远不会更新。
    */
   | { type: 'version-changed'; version: string }
+  /** v1.5.1：手动检查更新后提示已有 Rust 版本（Windows） */
+  | { type: 'rust-available'; version?: string; url?: string }
   | { type: 'error'; message: string }
 
 let getWindow: () => BrowserWindow | null = () => null

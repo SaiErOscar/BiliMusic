@@ -71,6 +71,7 @@ const SELECTION_GROUPS: { title: string; hint?: string; items: { key: keyof Back
       { key: 'account', label: 'B 站登录凭证', desc: 'Cookie，换机后可免登录', secret: true },
       { key: 'aiConfig', label: 'AI 配置', desc: '服务商地址、模型与 API 密钥', secret: true },
       { key: 'workbuddyCredential', label: 'WorkBuddy 凭证', desc: 'WorkBuddy 账号的登录令牌', secret: true },
+      { key: 'traeCredential', label: 'Trae 中国版凭证', desc: 'Trae 中国版账号的登录令牌', secret: true },
       { key: 'aiProfile', label: 'AI 画像与统计', desc: '用户画像正文、播放统计、学习信号', secret: true },
     ],
   },
@@ -198,6 +199,22 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
         if (!cancelled) setWorkbuddyIncluded(false)
       } catch {
         if (!cancelled) setWorkbuddyIncluded(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  const [traeIncluded, setTraeIncluded] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const cfg = platform.aiConfig ? await platform.aiConfig.get() : null
+        if (cfg && cfg.source !== 'trae') { if (!cancelled) setTraeIncluded(false); return }
+        const cred = platform.trae?.savedCredential ? await platform.trae.savedCredential() : null
+        if (!cancelled) setTraeIncluded(Boolean(cred?.accessToken))
+      } catch {
+        if (!cancelled) setTraeIncluded(false)
       }
     })()
     return () => { cancelled = true }
@@ -495,7 +512,7 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
           <div className="bm-body">
             <div className="bm-warn">
               <AlertTriangle size={18} />
-              <p>导出的文件包含你的 B 站登录凭证（Cookie）、AI 密钥{workbuddyIncluded ? '与 WorkBuddy 登录凭证' : ''}等隐私数据。请确认会妥善保管该文件，避免泄露给他人；口令也无法找回泄露的数据。</p>
+              <p>导出的文件包含你的 B 站登录凭证（Cookie）、AI 密钥{workbuddyIncluded ? '与 WorkBuddy 登录凭证' : ''}{traeIncluded ? '与 Trae 中国版登录凭证' : ''}等隐私数据。请确认会妥善保管该文件，避免泄露给他人；口令也无法找回泄露的数据。</p>
             </div>
             <div className="bm-actions">
               <button type="button" className="bm-btn ghost" onClick={cancel}>取消</button>
@@ -507,7 +524,7 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
         {phase.name === 'export' && phase.step === 'password' && (
           <div className="bm-body">
             {!secretsIncluded && (
-              <p className="bm-hint"><Check size={13} /> 本次备份不含账号、AI 密钥与 WorkBuddy 凭证，可以放心分享。</p>
+              <p className="bm-hint"><Check size={13} /> 本次备份不含账号、AI 密钥与 WorkBuddy / Trae 凭证，可以放心分享。</p>
             )}
             <label className="bm-field">设置口令
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 4 位，忘记不可恢复" autoFocus />

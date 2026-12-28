@@ -43,6 +43,7 @@ import { FALLBACK_MODELS, fetchModelOptions, hostOf, type ModelOption } from '@/
 import AiConfigSheet, { type AiSourceTab } from '@/components/AiConfigSheet'
 import EqualizerSheet, { eqPresetLabel } from '@/components/EqualizerSheet'
 import WorkBuddyPane from '@/components/WorkBuddyPane'
+import TraePane, { traePickPatch } from '@/components/TraePane'
 import { forgetApi, labelFromUrl, rememberApi } from '@/services/aiApiMemory'
 import type { AiSettings } from '@/types'
 import { platform, isNativeApp } from '@/platform'
@@ -285,6 +286,8 @@ export default function Settings() {
   const currentPresetId =
     aiConfig.source === 'workbuddy'
       ? 'workbuddy'
+      : aiConfig.source === 'trae'
+        ? 'trae'
       : /*
          * v1.4.13-pre8：必须排除 WorkBuddy 预设。
          * 它的 baseUrl 是空串，而「自定义」也表现为空地址——不排除的话，
@@ -327,7 +330,9 @@ export default function Settings() {
    * 所以它要同时回答「当前用什么模型」和「推荐怎么触发」两个高频问题，
    * 而不是只写一句「打开设置」。
    */
-  const aiConnectSummary = aiConfig.source === 'workbuddy'
+  const aiConnectSummary = aiConfig.source === 'trae'
+    ? '当前：Trae 中国版 · ' + (aiConfig.traeModel || '未选模型')
+    : aiConfig.source === 'workbuddy'
     ? '当前：WorkBuddy ' + (aiConfig.wbRegion === 'global' ? '国际版' : '中国版')
       + ' · ' + (aiConfig.wbModel || '未选模型')
     : aiConfig.baseUrl
@@ -356,6 +361,8 @@ export default function Settings() {
   // 按需版（managed）才显示「ffmpeg 管理」入口；含 ffmpeg 的版本与移动端不显示
   const [showFfmpeg, setShowFfmpeg] = useState(false)
   const ffmpegManaged = useFfmpegManaged()
+  // v1.5.1：检查更新时主进程提示「已有 Rust 版本」
+  const [rustPrompt, setRustPrompt] = useState<{ version?: string; url?: string } | null>(null)
 
   // 鸿蒙端不提供更新能力，仅展示版本号
   const isHarmonyOS = platform.runtime?.platform === 'openharmony'
@@ -392,6 +399,8 @@ export default function Settings() {
          */
         case 'version-changed':
           setAppVersion(event.version); break
+        case 'rust-available':
+          setRustPrompt({ version: event.version || '', url: event.url || '' }); break
         case 'error':
           setUpdateStatus(`检查更新失败：${event.message}`); setUpdateAction(null); break
       }
@@ -685,8 +694,8 @@ export default function Settings() {
               <SettingsRow
                 label="本月消耗"
                 stacked
-                description={aiConfig.source === 'workbuddy'
-                  ? 'WorkBuddy 按积分计费；积分来自上游回传，未提供时不计'
+                description={aiConfig.source === 'workbuddy' || aiConfig.source === 'trae'
+                  ? (aiConfig.source === 'trae' ? 'Trae 中国版' : 'WorkBuddy') + ' 按积分计费；积分来自上游回传，未提供时不计'
                   : 'token 为估算值（字符数/3）；金额按内置单价估算，非账单'}
               >
                 <span style={{ fontSize: 12, opacity: 0.8 }}>{usageText}</span>
@@ -1114,6 +1123,16 @@ export default function Settings() {
             onShowBackup={() => setShowBackup(true)}
             onShowAboutProject={() => setShowAboutProject(true)}
             onShowFfmpeg={ffmpegManaged ? () => setShowFfmpeg(true) : undefined}
+            rustPrompt={rustPrompt}
+            onOpenRustDownload={() => {
+              const url = rustPrompt?.url || 'https://github.com/SaiErOscar/BiliMusic/releases/latest'
+              if (platform.shell?.openExternal) void platform.shell.openExternal(url)
+              else window.open(url, '_blank', 'noopener,noreferrer')
+            }}
+            onDismissRustPrompt={() => {
+              setRustPrompt(null)
+              void platform.updater?.dismissRustPrompt?.()
+            }}
             onClearCache={() => {
               const n = clearNonCriticalCache()
               setCacheMsg(`已清除 ${n} 项歌词缓存`)
@@ -1208,7 +1227,7 @@ export default function Settings() {
                     }}
                   >
                     <option value="">自定义</option>
-                    {AI_PRESETS.filter((p) => p.id !== 'workbuddy').map((p) => (
+                    {AI_PRESETS.filter((p) => p.id !== 'workbuddy' && p.id !== 'trae').map((p) => (
                       <option key={p.id} value={p.id}>{p.label}</option>
                     ))}
                   </select>
@@ -1373,6 +1392,14 @@ export default function Settings() {
                 </span>
               </div>
             </>
+          ) : aiTab === 'trae-cn' ? (
+            <TraePane
+              initialModel={aiConfig.traeModel || ''}
+              onPick={(_cred, model) => {
+                patchAiConfig(traePickPatch(aiConfig, model))
+                setAiMessage('已切换到 Trae 中国版模型：' + model)
+              }}
+            />
           ) : (
             /*
              * v1.4.13-pre12（用户第 2 项）：WorkBuddy 面板完全并入这里，不再有独立弹窗。

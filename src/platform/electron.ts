@@ -45,6 +45,11 @@ export const electronPlatform: Platform = {
     const a = api()
     return a?.workbuddy ? a.workbuddy : undefined
   },
+  /** Trae 中国版（本机客户端 / CLI 登录态）；老 preload 或移动端缺失即 undefined */
+  get trae() {
+    const a = api()
+    return a?.trae ? a.trae : undefined
+  },
   /** v1.4.13-pre14 原生确认框：缺失（老 preload / 非桌面）时调用方降级 window.confirm */
   get nativeDialog() {
     const confirm = api()?.nativeDialog?.confirm
@@ -127,6 +132,7 @@ export const electronPlatform: Platform = {
     return {
       getAppVersion: a.getAppVersion,
       checkForUpdate: a.checkForUpdate,
+      dismissRustPrompt: a.dismissRustPrompt,
       quitAndInstall: a.quitAndInstall,
       applyRendererUpdate: a.applyRendererUpdate,
       onUpdaterEvent: a.onUpdaterEvent,
@@ -231,5 +237,11 @@ export const electronPlatform: Platform = {
       reset: a.reset,
       onProgress: a.onProgress,
     }
+  },
+  /** v1.5.1：从旧 Electron 版完全迁移（仅 Rust 版 shim 暴露；Electron 版自身与移动端缺失即 undefined） */
+  get migration() {
+    const m = api()?.migration
+    if (!m || !m.detect || !m.migrate || !m.dismiss || !m.uninstallElectron) return undefined
+    return m
   },
 }

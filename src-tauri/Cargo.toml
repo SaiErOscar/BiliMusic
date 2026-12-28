@@ -1,6 +1,6 @@
 [package]
 name = "bilimusic"
-version = "1.5.0"
+version = "1.5.1"
 description = "BiliMusic - 基于 Bilibili 的桌面音乐播放器（Rust / Tauri 外壳）"
 authors = ["SaiErOscar"]
 edition = "2021"
@@ -31,14 +31,19 @@ urlencoding = "2"
 base64 = "0.22"
 sha2 = "0.10"
 hex = "0.4"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
 flate2 = "1"
 uuid = { version = "1", features = ["v4"] }
 percent-encoding = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }
+rusty-leveldb = "4"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Storage_FileSystem"] }
 winreg = "0.52"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO"] }
+webview2-com = "0.39"
 
 [profile.release]
 panic = "abort"

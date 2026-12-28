@@ -112,6 +112,12 @@ export interface BackupPayload {
    */
   workbuddyCredential?: WorkBuddyBackupCredential | null
   /**
+   * Trae 中国版凭据（userData/trae.json，由主进程 safeStorage 加密）。
+   * 与 WorkBuddy 凭据同口径：明文只落在 .bmback 的 AES-256-GCM 密文负载内，
+   * 恢复时由主进程用本机 safeStorage 重新加密落盘。
+   */
+  traeCredential?: TraeBackupCredential | null
+  /**
    * v1.4.16-pre3：本地音乐索引（`bilimusic_local_tracks`）。
    *
    * 此前备份不含本地曲库，跨机恢复后歌单/我喜欢里带 localPath 的条目
@@ -130,6 +136,21 @@ export interface WorkBuddyBackupCredential {
   region: 'cn' | 'global'
   account?: string
   expiresAt?: number
+}
+
+/** 备份里的 Trae 中国版凭据（与 electron/trae.ts 的 TraeCredential 同形，仅中国版个人账号） */
+export interface TraeBackupCredential {
+  accessToken: string
+  refreshToken?: string
+  userId: string
+  accountName?: string
+  tenantId?: string
+  host: string
+  userRegion?: string
+  expiresAtMs: number
+  refreshExpiresAtMs?: number
+  edition: 'cn'
+  source: 'saved'
 }
 
 // 信封（base64 文件里编码的对象）；meta 明文，密文负载在 ct
@@ -219,6 +240,8 @@ export interface BackupSelection {
   aiProfile: boolean
   /** WorkBuddy 登录凭证 */
   workbuddyCredential: boolean
+  /** Trae 中国版登录凭证 */
+  traeCredential: boolean
   /** 本地音乐索引与已导入目录 */
   localMusic: boolean
 }
@@ -235,6 +258,7 @@ export const DEFAULT_BACKUP_SELECTION: BackupSelection = {
   aiConfig: true,
   aiProfile: true,
   workbuddyCredential: true,
+  traeCredential: true,
   localMusic: true,
 }
 
@@ -255,6 +279,7 @@ export const SHAREABLE_BACKUP_SELECTION: BackupSelection = {
   aiConfig: false,
   aiProfile: false,
   workbuddyCredential: false,
+  traeCredential: false,
   localMusic: false,
 }
 
@@ -266,7 +291,7 @@ export function normalizeBackupSelection(partial?: Partial<BackupSelection>): Ba
 
 /** 备份里是否含任何敏感项（用于导出前的隐私提示措辞与导入侧的「不含账号」判断） */
 export function selectionHasSecrets(sel: BackupSelection): boolean {
-  return sel.account || sel.aiConfig || sel.workbuddyCredential || sel.aiProfile
+  return sel.account || sel.aiConfig || sel.workbuddyCredential || sel.traeCredential || sel.aiProfile
 }
 
 /**
@@ -287,6 +312,7 @@ export function describeBackupContents(payload: BackupPayload): string[] {
   if (payload.aiConfig) items.push('AI 配置')
   if (payload.userProfileText || payload.playStats || payload.aiLearned) items.push('AI 画像与统计')
   if (payload.workbuddyCredential) items.push('WorkBuddy 凭证')
+  if (payload.traeCredential) items.push('Trae 中国版凭证')
   return items
 }
 
@@ -345,6 +371,8 @@ export async function collectBackup(options?: Partial<BackupSelection>): Promise
     aiLearned: sel.aiProfile ? await loadLearnedForBackup() : null,
     // v1.4.14-pre10：WorkBuddy 凭证随备份一并导出（用户第 2 项）
     workbuddyCredential: sel.workbuddyCredential ? await loadWorkBuddyCredentialForBackup() : null,
+    // Trae 中国版凭据同口径：只在当前 AI 来源为 trae 时导出，取不到为 null
+    traeCredential: sel.traeCredential ? await loadTraeCredentialForBackup() : null,
     // v1.4.16-pre3：本地音乐索引与目录，见 BackupPayload 里的说明
     localTracks: sel.localMusic ? loadLocalTracks() : [],
     localDirs: sel.localMusic ? loadLocalDirs() : [],
@@ -370,6 +398,35 @@ async function loadWorkBuddyCredentialForBackup(): Promise<WorkBuddyBackupCreden
       region: cred.region === 'global' ? 'global' : 'cn',
       account: cred.account,
       expiresAt: cred.expiresAt,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 备份用的 Trae 中国版凭据读取：只在「当前 AI 来源是 trae」时导出。
+ * 与 WorkBuddy 同口径——读不到一律返回 null，不让备份因它失败。
+ */
+async function loadTraeCredentialForBackup(): Promise<TraeBackupCredential | null> {
+  try {
+    if (!platform.trae?.savedCredential) return null
+    const cfg = platform.aiConfig ? await platform.aiConfig.get().catch(() => null) : null
+    if (cfg && cfg.source !== 'trae') return null
+    const cred = await platform.trae.savedCredential()
+    if (!cred?.accessToken) return null
+    return {
+      accessToken: cred.accessToken,
+      ...(cred.refreshToken ? { refreshToken: cred.refreshToken } : {}),
+      userId: cred.userId || '',
+      ...(cred.accountName ? { accountName: cred.accountName } : {}),
+      ...(cred.tenantId ? { tenantId: cred.tenantId } : {}),
+      host: cred.host || '',
+      ...(cred.userRegion ? { userRegion: cred.userRegion } : {}),
+      expiresAtMs: cred.expiresAtMs || 0,
+      ...(cred.refreshExpiresAtMs ? { refreshExpiresAtMs: cred.refreshExpiresAtMs } : {}),
+      edition: 'cn',
+      source: 'saved',
     }
   } catch {
     return null
@@ -587,6 +644,10 @@ export function applyBackup(payload: BackupPayload): ApplyResult {
    */
   if (payload.workbuddyCredential?.accessToken && platform.workbuddy?.saveCredential) {
     void platform.workbuddy.saveCredential(payload.workbuddyCredential).catch(() => {})
+  }
+  // Trae 中国版凭据写回：主进程 saveCredential 会校验仅中国版个人账号并用 safeStorage 重新加密
+  if (payload.traeCredential?.accessToken && platform.trae?.saveCredential) {
+    void platform.trae.saveCredential(payload.traeCredential).catch(() => {})
   }
 
   // 深浅色模式：写回存储并即时应用到 DOM（v1.4.3-pre7 修复：主题此前未纳入备份）

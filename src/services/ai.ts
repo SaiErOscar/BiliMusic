@@ -255,6 +255,25 @@ async function aiChatInner(config: AiSettings, options: AiChatOptions): Promise<
     return text
   }
 
+  /*
+   * Trae 中国版：与 WorkBuddy 同理，走账号凭据（本机客户端/CLI 登录态），
+   * 必须排在 baseUrl/apiKey/model 三项检查之前，且模型名用 traeModel。
+   */
+  if (config.source === 'trae') {
+    const trae = platform.trae
+    if (!trae) throw new Error('当前环境不支持 Trae 中国版')
+    const cred = await trae.savedCredential()
+    if (!cred) throw new Error('尚未登录 Trae 中国版，请先在 Trae 中国版客户端登录，再到「服务预设」里选 Trae 中国版面板选用本机账号')
+    const model = config.traeModel || ''
+    if (!model) throw new Error('尚未选择 Trae 模型，请重新打开 Trae 中国版面板选一个')
+    const text = await trae.chat(cred, model, options.messages, options.temperature ?? 0.7)
+    recordUsage(
+      options.messages.reduce((a, m) => a + contentToText(m.content).length, 0),
+      text.length,
+    )
+    return text
+  }
+
   const url = resolveChatUrl(config.baseUrl)
   if (!url) throw new Error('未配置 API 地址')
   if (!config.apiKey) throw new Error('未配置 API 密钥')
@@ -351,4 +370,6 @@ export const AI_PRESETS = [
   { id: 'siliconflow', label: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
   // v1.4.13-pre4 WorkBuddy 作为一种预设：选中后弹出面板完成登录/模型选择
   { id: 'workbuddy', label: 'WorkBuddy', baseUrl: '', model: '' },
+  // Trae 中国版：同样走面板选账号与模型（无网页登录，凭据来自本机客户端/CLI）
+  { id: 'trae', label: 'Trae 中国版', baseUrl: '', model: '' },
 ] as const
