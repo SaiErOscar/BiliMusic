@@ -131,29 +131,36 @@ fn save_path_state(data_dir: &Path, path: &Path) -> std::io::Result<()> {
 
 /// 运行 `ffmpeg -version` 取首行版本串（带 3 秒超时）。
 pub fn version_of(path: &Path) -> String {
-    let mut cmd = std::process::Command::new(path);
-    cmd.arg("-version");
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    cmd.stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .stdin(std::process::Stdio::null());
-    match cmd.output() {
-        Ok(out) => {
-            let text = String::from_utf8_lossy(&out.stdout);
-            text.lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(120)
-                .collect()
+    let p = path.to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut cmd = std::process::Command::new(&p);
+        cmd.arg("-version");
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
         }
-        Err(_) => String::new(),
-    }
+        cmd.stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .stdin(std::process::Stdio::null());
+        let out = match cmd.output() {
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                text.lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .chars()
+                    .take(120)
+                    .collect::<String>()
+            }
+            Err(_) => String::new(),
+        };
+        let _ = tx.send(out);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(3))
+        .unwrap_or_default()
 }
 
 /// 解析当前可用的 ffmpeg：内置 → 已下载 → 已检测的 PATH 路径。
@@ -312,6 +319,17 @@ async fn download_inner(app: &AppHandle, core: &Core) -> Result<(), String> {
     let target = downloaded_path(&core.data_dir);
     let tmp = dir.join(format!("{}.tmp", exe_name()));
     std::fs::write(&tmp, &bin).map_err(|e| format!("写入 ffmpeg 失败：{}", e))?;
+    // 与 Electron 版一致：Unix 下写盘后默认 0644，不加可执行位会导致 spawn ffmpeg 直接 PermissionDenied
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&tmp)
+            .map_err(|e| format!("设置 ffmpeg 可执行权限失败：{}", e))?
+            .permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&tmp, perms)
+            .map_err(|e| format!("设置 ffmpeg 可执行权限失败：{}", e))?;
+    }
     if target.exists() {
         let _ = std::fs::remove_file(&target);
     }

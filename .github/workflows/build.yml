@@ -108,9 +108,17 @@ jobs:
         shell: bash
         run: |
           cd release-ondemand
-          if [ -f latest.yml ]; then mv latest.yml latest-ondemand.yml; fi
-          if [ -f latest-linux.yml ]; then mv latest-linux.yml latest-linux-ondemand.yml; fi
-          if [ -f latest-mac.yml ]; then rm latest-mac.yml; fi
+          # electron-updater 的 channel 文件命名是 <channel><平台后缀>.yml：
+          # channel=ondemand 时 Windows 读 ondemand.yml，Linux 读 ondemand-linux.yml /
+          # ondemand-linux-arm64.yml（不是 latest-ondemand.yml / latest-linux-ondemand.yml）。
+          for f in latest*.yml; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              latest-mac*.yml) rm -f "$f" ;;
+              latest.yml) mv "$f" ondemand.yml ;;
+              latest-linux*.yml) mv "$f" "ondemand-${f#latest-}" ;;
+            esac
+          done
           ls -la
 
       - name: Upload artifacts (按需 ffmpeg 变体，含 channel 更新清单)

@@ -40,7 +40,8 @@ function loadAutoUpdater(): Promise<AutoUpdater> {
       updater.autoInstallOnAppQuit = true
       // v1.5.0：ffmpeg 双变体各自跟随自己的更新清单。
       // bundled 读 latest.yml（默认）；按需版切到 'ondemand' channel，
-      // electron-updater 会改读 latest-ondemand.yml（CI 随 Release 一并发布，
+      // electron-updater 按 <channel><平台后缀>.yml 读取（Windows: ondemand.yml，
+      // Linux: ondemand-linux.yml / ondemand-linux-arm64.yml，CI 随 Release 一并发布，
       // 描述 -ondemand 安装包）——按需版用户更新后仍是按需版，不会被换装成内置版。
       if (isFfmpegManaged()) {
         updater.channel = 'ondemand'
