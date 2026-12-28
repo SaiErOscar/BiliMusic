@@ -10,7 +10,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
-const size = (p: string) => fs.statSync(path.join(process.cwd(), p)).size
+/**
+ * 体积守卫按 LF 归一化后的字节数计：Windows 的 core.autocrlf 检出会把每行 \n 变成 \r\n，
+ * 用 statSync 的原始大小会在 Windows CI 上凭空多出 ~1KB，误报超限（同一份代码不该因换行判不同）。
+ */
+const size = (p: string) => Buffer.byteLength(read(p), 'utf8')
 
 const flow = read('src/components/assistantActionFlow.ts')
 const controls = read('src/pages/settingsControls.tsx')
