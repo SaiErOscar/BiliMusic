@@ -132,6 +132,19 @@
     uninstallElectron: function () { return call('migration:uninstall-electron', []); }
   };
 
+  // Rust 版已支持 Windows + Linux：按实际 WebView UA 判定平台，不能写死 win32
+  // （否则 Linux 下下载路径分隔符、系统取色器入口等平台分支全部按 Windows 走）
+  function detectPlatform() {
+    var ua = ''
+    try {
+      ua = ((typeof navigator !== 'undefined' && (navigator.userAgent || navigator.platform)) || '').toLowerCase()
+    } catch (e) { /* ignore */ }
+    if (ua.indexOf('windows') >= 0 || ua.indexOf('win32') >= 0 || ua.indexOf('win64') >= 0) return 'win32'
+    if (ua.indexOf('mac os') >= 0 || ua.indexOf('macintosh') >= 0) return 'darwin'
+    if (ua.indexOf('linux') >= 0 || ua.indexOf('x11') >= 0) return 'linux'
+    return 'win32'
+  }
+
   var api = {
     minimize: function () { send('window:minimize', []); },
     maximize: function () { send('window:maximize', []); },
@@ -194,7 +207,7 @@
     onMcpInvoke: function (cb) { return listen('mcp:invoke', cb); },
     autoStartGet: function () { return call('autostart:get', []); },
     autoStartSet: function (enabled) { return call('autostart:set', [enabled]); },
-    platform: 'win32',
+    platform: detectPlatform(),
     persistentStorage: persistentStorage,
     aiConfig: aiConfig,
     userProfile: userProfile,

@@ -73,6 +73,26 @@ fn write_state(core: &Core, state: &Value) {
 
 // ===== 检测 Electron 版安装 =====
 
+/// 判断候选路径是否就是当前 Rust 版自身（避免把本版安装识别成 Electron 版，
+/// 进而误提示迁移、甚至点「卸载 Electron」时卸载掉正在运行的 Rust 版）。
+fn is_current_app_exe(path: &Path) -> bool {
+    let Ok(cur) = std::env::current_exe() else { return false };
+    match (std::fs::canonicalize(path), std::fs::canonicalize(cur)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// 候选文件是否位于当前 Rust 版安装目录（用于卸载器：Uninstall BiliMusic.exe 与主程序同目录）。
+fn is_in_current_app_dir(path: &Path) -> bool {
+    let Ok(cur) = std::env::current_exe() else { return false };
+    let (Some(pdir), Some(cdir)) = (path.parent(), cur.parent()) else { return false };
+    match (std::fs::canonicalize(pdir), std::fs::canonicalize(cdir)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
 /// 返回 (可执行文件路径, 卸载器路径/命令)。
 pub fn electron_install() -> (String, String) {
     #[cfg(target_os = "windows")]
@@ -115,6 +135,10 @@ fn windows_electron_install() -> Option<(String, String)> {
                 } else {
                     strip_icon_index(&icon)
                 };
+                // Rust 版卸载项 DisplayName 同样含 BiliMusic：命中自己就跳过
+                if !exe.is_empty() && is_current_app_exe(Path::new(&exe)) {
+                    continue;
+                }
                 return Some((exe, uninstall));
             }
         }
@@ -123,7 +147,7 @@ fn windows_electron_install() -> Option<(String, String)> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let dir = PathBuf::from(local).join("Programs").join("BiliMusic");
         let exe = dir.join("BiliMusic.exe");
-        if exe.is_file() {
+        if exe.is_file() && !is_current_app_exe(&exe) {
             let un = dir.join("Uninstall BiliMusic.exe");
             return Some((exe.to_string_lossy().to_string(), un.to_string_lossy().to_string()));
         }
@@ -149,13 +173,16 @@ fn linux_electron_install() -> Option<(String, String)> {
     let opt = Path::new("/opt/BiliMusic");
     if opt.is_dir() {
         let exe = opt.join("BiliMusic");
-        return Some((exe.to_string_lossy().to_string(), "dpkg -r bilimusic".to_string()));
+        if exe.is_file() && !is_current_app_exe(&exe) {
+            return Some((exe.to_string_lossy().to_string(), "dpkg -r bilimusic".to_string()));
+        }
     }
     // 2) PATH 里找 bilimusic（AppImage 软链 / 手动安装）
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
             let cand = dir.join("bilimusic");
-            if cand.is_file() {
+            // Rust 版 deb 同样把 bilimusic 装进 PATH：是自己就跳过，不能当成 Electron 版
+            if cand.is_file() && !is_current_app_exe(&cand) {
                 return Some((cand.to_string_lossy().to_string(), String::new()));
             }
         }
@@ -408,6 +435,9 @@ pub fn uninstall_electron(core: &Core) -> Result<Value, String> {
         if !path.is_file() {
             return Err("未找到 Electron 版卸载程序，请到「应用和功能」中手动卸载".into());
         }
+        if is_in_current_app_dir(&path) {
+            return Err("检测到的是当前 Rust 版自身，已取消卸载".into());
+        }
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::process::Command::new(&path)
@@ -427,6 +457,9 @@ pub fn uninstall_electron(core: &Core) -> Result<Value, String> {
         let (exe, _) = electron_install();
         if exe.is_empty() {
             return Err("未检测到已安装的 Electron 版".into());
+        }
+        if is_current_app_exe(Path::new(&exe)) {
+            return Err("检测到的是当前 Rust 版自身，已取消卸载".into());
         }
         // deb 安装：尝试 pkexec dpkg -r bilimusic（会弹图形认证）；否则提示手动卸载
         let out = std::process::Command::new("pkexec")
