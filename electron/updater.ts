@@ -49,6 +49,7 @@ export async function emitRustAvailableIfNeeded(): Promise<void> {
   if (isRustPromptDismissed()) return
   let version = ''
   let url = RELEASES_URL
+  let hasRustRelease = false
   try {
     const resp = await net.fetch('https://api.github.com/repos/SaiErOscar/BiliMusic/releases/latest', {
       headers: { 'User-Agent': 'BiliMusic', Accept: 'application/vnd.github+json' },
@@ -57,13 +58,16 @@ export async function emitRustAvailableIfNeeded(): Promise<void> {
       const rel = (await resp.json()) as { tag_name?: string; html_url?: string; assets?: { name?: string }[] }
       const hasRust = Array.isArray(rel.assets) && rel.assets.some((a) => typeof a.name === 'string' && a.name.includes('-rust-'))
       if (hasRust) {
+        hasRustRelease = true
         version = String(rel.tag_name || '').replace(/^v/, '')
         if (rel.html_url) url = rel.html_url
       }
     }
   } catch {
-    /* 网络失败时仍用 Release 页兜底 */
+    /* 网络失败不弹 Rust 版本提示：本次手动检查本身已反馈错误 */
   }
+  // 只有最新 Release 确实带 Rust 安装包才提示，避免 API 失败/无 Rust 产物时误报
+  if (!hasRustRelease) return
   emitUpdater({ type: 'rust-available', version, url })
 }
 
