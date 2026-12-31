@@ -225,6 +225,13 @@ export interface AppSettings {
    * audioGraph 的 normalizeCrossfadeSeconds 钳制后再用。
    */
   crossfadeSeconds: number
+  /**
+   * v1.5.2 Linux 托盘交互样式（仅 Rust 版 Linux 生效）：
+   * - unified（默认）：统一弹窗——不挂原生菜单，双击托盘图标 / 中键打开自绘托盘面板；
+   * - native：系统原生菜单——单击托盘图标弹出系统菜单（菜单首项也可打开统一弹窗）。
+   * 老用户没有该字段时按 unified 处理。
+   */
+  trayStyle?: 'unified' | 'native'
 }
 
 /**

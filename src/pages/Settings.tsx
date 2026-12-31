@@ -25,7 +25,7 @@ import BackupModal from '@/components/BackupModal'
 import AboutProjectModal from '@/components/AboutProjectModal'
 import FfmpegManagerModal from '@/components/FfmpegManagerModal'
 import OnboardingModal from '@/components/OnboardingModal'
-import { McpAccessGroup, StartupGuideGroup } from '@/components/SettingsExtraSections'
+import { McpAccessGroup, StartupGuideGroup, TrayStyleGroup } from '@/components/SettingsExtraSections'
 import { SettingsAboutSection } from '@/components/SettingsAboutSection'
 import FontSelect from '@/components/FontSelect'
 import ColorField from '@/components/ColorField'
@@ -1094,6 +1094,7 @@ export default function Settings() {
 
           {/* 账号与关于横跨整行（.settings-span → grid-column: 1 / -1），保持两栏通栏布局 */}
           <StartupGuideGroup onShowOnboarding={() => setShowOnboarding(true)} />
+          <TrayStyleGroup />
 
           <SettingsGroup title="账号" icon={<UserRound size={20} />} className="settings-span">
             <div className="settings-account">

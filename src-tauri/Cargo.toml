@@ -1,6 +1,6 @@
 [package]
 name = "bilimusic"
-version = "1.5.1"
+version = "1.5.2"
 description = "BiliMusic - 基于 Bilibili 的桌面音乐播放器（Rust / Tauri 外壳）"
 authors = ["SaiErOscar"]
 edition = "2021"
@@ -14,7 +14,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "linux-ksni"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
@@ -38,8 +38,13 @@ uuid = { version = "1", features = ["v4"] }
 percent-encoding = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }
 rusty-leveldb = "4"
+# v1.5.2：迁移 Electron 的 Cookies SQLite（B 站登录账户）+ 解密（Windows v10 AES-GCM / Linux v10 AES-CBC）
+rusqlite = { version = "0.32", features = ["bundled"] }
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha1 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
+aes-gcm = "0.10"
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Storage_FileSystem"] }
 winreg = "0.52"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO"] }

@@ -1,6 +1,6 @@
 ![BiliMusic Logo](./src/assets/icon.png)
 
-![version](https://img.shields.io/badge/version-v1.5.1-2C2C2C?colorA=B03A2E&style=flat)
+![version](https://img.shields.io/badge/version-v1.5.2-2C2C2C?colorA=B03A2E&style=flat)
 ![electron](https://img.shields.io/badge/Electron-36-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 ![react](https://img.shields.io/badge/React-19-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
 ![typescript](https://img.shields.io/badge/TypeScript-5.8-2C2C2C?colorA=B03A2E&colorB=2C2C2C&style=flat)
@@ -312,6 +312,7 @@ CI 自动构建：推送 `v*` 格式的 tag 即可触发 GitHub Actions 三平�
 
 * **Electron 版**：Windows / macOS / Linux
 * **Rust（Tauri 2）版**：Windows + Linux（**不做 macOS**）；Linux 产物为 `.deb` 与 `.AppImage`，应用内更新在 Linux 上走手动下载页
+* **系统托盘**：Linux 下 Electron 与 Rust 版均提供系统托盘（Electron 为 AppIndicator 菜单：显示主窗口 / 播放暂停 / 上一首 / 下一首 / 桌面歌词 / 解锁 / 退出；Rust 版可在「托盘样式」里切换统一弹窗与系统原生菜单）
 * **HarmonyOS PC**：独立工程，见下节
 
 ### 构建工具链
@@ -425,7 +426,7 @@ BiliMusic
 
 完整的版本规划与子版本进度见 [docs/ROADMAP.md](./docs/ROADMAP.md)。
 
-当前已交付至 v1.5.1（Electron 迁移引导 + Rust 版 MV 导出 / Trae 中国版来源 / Linux 构建）。下一版规划见 ROADMAP。
+当前已交付至 v1.5.2（Rust 版 B 站登录账户补迁 + Linux 托盘与托盘样式 + 深色下拉框修复）。下一版规划见 ROADMAP。
 
 ## 免责声明
 

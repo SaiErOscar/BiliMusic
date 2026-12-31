@@ -158,6 +158,14 @@ async fn dispatch(app: &AppHandle, channel: &str, args: &[Value]) -> Result<Valu
             Ok(crate::tray_popup::apply_themed_icons(app, &theme_id, &mode))
         }
 
+        // v1.5.2：Linux 托盘样式切换（"unified" 统一弹窗 / "native" 系统原生菜单）
+        "tray:set-style" => {
+            let style = crate::state::normalize_tray_style(&arg_str(args, 0).unwrap_or_default());
+            core.set_tray_style(style);
+            crate::apply_tray_style(app, style);
+            Ok(json!({ "ok": true, "style": style }))
+        }
+
         // ===== B 站 =====
         "bili:fetchBiliJson" => {
             let path = arg_str(args, 0).unwrap_or_default();

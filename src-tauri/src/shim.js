@@ -132,6 +132,17 @@
     uninstallElectron: function () { return call('migration:uninstall-electron', []); }
   };
 
+  // v1.5.2：Linux 托盘样式（统一弹窗 / 系统原生菜单）。只在 Linux 上暴露，
+  // 渲染层用 platform.tray?.setStyle 探测能力，其它平台自然隐藏该设置项。
+  var isLinux = false;
+  try {
+    var ua = (typeof navigator !== 'undefined' && (navigator.userAgent || navigator.platform)) || '';
+    isLinux = /linux/i.test(ua) && !/android/i.test(ua);
+  } catch (e) {}
+  var trayApi = {
+    setStyle: function (style) { return call('tray:set-style', [style]); }
+  };
+
   var api = {
     minimize: function () { send('window:minimize', []); },
     maximize: function () { send('window:maximize', []); },
@@ -215,6 +226,7 @@
 
   // 未实现的扩展能力先不暴露（渲染层按能力探测自然隐藏入口）
   // mvExport / mcp 等后续实现后再挂上。
+  if (isLinux) api.tray = trayApi;
   try {
     Object.defineProperty(window, 'electronAPI', { value: api, configurable: true, writable: false });
   } catch (e) {

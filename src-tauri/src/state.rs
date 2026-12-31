@@ -30,6 +30,8 @@ pub struct Core {
     pub login: Arc<Mutex<LoginState>>,
     pub mcp: Arc<Mutex<crate::mcp::McpState>>,
     pub ffmpeg: Arc<crate::ffmpeg::FfmpegState>,
+    /// v1.5.2：Linux 托盘样式（"unified" 统一弹窗 / "native" 系统原生菜单），持久化到 data_dir/tray-style.json
+    pub tray_style: Arc<Mutex<String>>,
 }
 
 #[derive(Default, Clone)]
@@ -60,6 +62,7 @@ impl Core {
             .user_agent(BILI_UA)
             .build()
             .expect("build streaming http client");
+        let tray_style = read_tray_style(&data_dir);
         Self {
             data_dir,
             http,
@@ -77,6 +80,7 @@ impl Core {
             login: Arc::new(Mutex::new(LoginState::default())),
             mcp: Arc::new(Mutex::new(crate::mcp::McpState::default())),
             ffmpeg: Arc::new(crate::ffmpeg::FfmpegState::default()),
+            tray_style: Arc::new(Mutex::new(tray_style)),
         }
     }
 
@@ -152,6 +156,42 @@ impl Core {
             self.proxy_token
         )
     }
+    /// v1.5.2：当前托盘样式（"unified" / "native"）。
+    pub fn tray_style(&self) -> String {
+        self.tray_style
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| "unified".to_string())
+    }
+    /// v1.5.2：保存托盘样式并落盘到 data_dir/tray-style.json。
+    pub fn set_tray_style(&self, style: &str) {
+        let style = normalize_tray_style(style);
+        if let Ok(mut g) = self.tray_style.lock() {
+            *g = style.to_string();
+        }
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let payload = serde_json::json!({ "style": style }).to_string();
+        let _ = std::fs::write(self.data_dir.join("tray-style.json"), payload);
+    }
+}
+
+/// v1.5.2：只接受 "native" / "unified"，其它值一律回落到 "unified"。
+pub fn normalize_tray_style(style: &str) -> &'static str {
+    if style == "native" {
+        "native"
+    } else {
+        "unified"
+    }
+}
+
+/// v1.5.2：启动时从 data_dir/tray-style.json 读回托盘样式，缺省 "unified"。
+fn read_tray_style(data_dir: &Path) -> String {
+    let raw = std::fs::read_to_string(data_dir.join("tray-style.json")).unwrap_or_default();
+    let style = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v.get("style").and_then(|x| x.as_str()).map(|s| s.to_string()))
+        .unwrap_or_default();
+    normalize_tray_style(&style).to_string()
 }
 
 /// v1.5.0 首次运行迁移：把 Electron 版 userData 的设置存储复制过来（复制而非移动，

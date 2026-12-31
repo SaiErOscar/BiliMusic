@@ -8,6 +8,9 @@
 //!   Electron 把它们存在 userData/Local Storage/leveldb（Chromium 格式），这里用纯 Rust 的
 //!   rusty-leveldb 读取副本（不碰原文件），解出 `_app://local` 源下的全部键值，交还渲染层写入
 //!   本版 WebView 的 localStorage。
+//! - B 站登录账户（v1.5.2）：Electron 把登录 Cookie 存在 Chromium 的 Cookies SQLite
+//!   （新版在 userData/Network/Cookies，旧版在 userData/Cookies），本版存在 bili-cookies.json。
+//!   这里读出 .bilibili.com 的 Cookie（必要时解密 v10 密文）写进 bili-cookies.json。
 //! - 卸载 Electron 版：Windows 调用其 NSIS 卸载程序（/S 静默）；Linux 尝试 dpkg -r。
 
 use serde_json::{json, Value};
@@ -174,6 +177,17 @@ pub fn detect(core: &Core) -> Value {
     let dismissed = state.get("dismissed").and_then(|v| v.as_bool()).unwrap_or(false);
     // 只要检测到 Electron 安装、或存在旧版数据目录，都算「检测到旧版 Electron」
     let electron_present = installed || data_exists;
+    // v1.5.2：已迁移过的用户可能缺 B 站登录态（旧版迁移没读 Cookies）——旧版还有登录 Cookie
+    // 而本版没有时，重新提示一次，让用户补迁账户。
+    let rust_has_cookies = {
+        let c = core.read_cookies();
+        c.get("SESSDATA").map(|s| !s.is_empty()).unwrap_or(false)
+    };
+    let electron_has_cookies = data_dir
+        .as_ref()
+        .map(|d| electron_bili_cookies(d).is_some())
+        .unwrap_or(false);
+    let cookies_pending = electron_has_cookies && !rust_has_cookies;
     json!({
         "electronPresent": electron_present,
         "electronInstalled": installed,
@@ -182,7 +196,9 @@ pub fn detect(core: &Core) -> Value {
         "electronDataDir": data_dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default(),
         "migrated": migrated,
         "dismissed": dismissed,
-        "shouldPrompt": electron_present && !migrated && !dismissed,
+        "cookiesAvailable": electron_has_cookies,
+        "cookiesPending": cookies_pending,
+        "shouldPrompt": electron_present && !dismissed && (!migrated || cookies_pending),
         "platform": std::env::consts::OS
     })
 }
@@ -200,6 +216,190 @@ pub fn dismiss(core: &Core) -> Result<Value, String> {
 }
 
 // ===== Chromium localStorage 解码 =====
+
+// ===== v1.5.2：Electron 的 B 站登录 Cookie（Chromium Cookies SQLite）=====
+
+/// 读取 Electron 的 B 站 Cookie（name → value）。
+///
+/// Electron 的 Chromium 把 Cookie 存在 userData 下的 SQLite：
+/// - 新版（Electron 20+ / Chromium 网络服务）：`Network/Cookies`
+/// - 旧版：`Cookies`
+///
+/// 只取 `.bilibili.com` / `bilibili.com` 的条目。优先用明文 `value` 列；
+/// 为空时解密 `encrypted_value`（Chromium `v10` 密文：Windows 为 AES-256-GCM，
+/// 密钥在 `Local State` 的 os_crypt.encrypted_key 里经 DPAPI 保护；Linux 为
+/// AES-128-CBC + 固定口令 peanuts 派生密钥）。
+fn read_electron_cookies(data_dir: &Path) -> Result<std::collections::HashMap<String, String>, String> {
+    let candidates = [
+        data_dir.join("Network").join("Cookies"),
+        data_dir.join("Cookies"),
+    ];
+    let db_path = candidates
+        .iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| "未找到 Cookies 数据库".to_string())?;
+    // 复制到临时文件再读：避免与运行中的 Electron 争锁，也不动原始数据
+    let tmp = std::env::temp_dir().join(format!(
+        "bilimusic-migrate-cookies-{}.db",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::copy(db_path, &tmp).map_err(|e| format!("复制 Cookies 数据库失败：{}", e))?;
+    let conn = rusqlite::Connection::open_with_flags(
+        &tmp,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| format!("打开 Cookies 数据库失败：{}", e))?;
+    let mut out = std::collections::HashMap::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT host_key, name, value, encrypted_value FROM cookies")
+            .map_err(|e| format!("查询 Cookies 失败：{}", e))?;
+        let key = cookie_crypto_key(data_dir);
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Vec<u8>>(3)?,
+                ))
+            })
+            .map_err(|e| format!("读取 Cookies 失败：{}", e))?;
+        for row in rows.flatten() {
+            let (host, name, value, encrypted) = row;
+            let h = host.to_ascii_lowercase();
+            if !(h == "bilibili.com" || h.ends_with(".bilibili.com")) {
+                continue;
+            }
+            let val = if !value.is_empty() {
+                value
+            } else {
+                decrypt_cookie_value(&encrypted, key.as_deref())
+            };
+            if !val.is_empty() {
+                out.insert(name, val);
+            }
+        }
+    }
+    drop(conn);
+    let _ = std::fs::remove_file(&tmp);
+    if out.is_empty() {
+        Err("未找到 B 站登录 Cookie".to_string())
+    } else {
+        Ok(out)
+    }
+}
+
+/// 只关心有没有 B 站登录态（SESSDATA），给 detect 用；读失败按没有处理。
+fn electron_bili_cookies(data_dir: &Path) -> Option<std::collections::HashMap<String, String>> {
+    match read_electron_cookies(data_dir) {
+        Ok(map) => {
+            if map.get("SESSDATA").map(|s| !s.is_empty()).unwrap_or(false) {
+                Some(map)
+            } else {
+                None
+            }
+        }
+        Err(_) => None,
+    }
+}
+
+/// Cookie 解密密钥（仅 Windows 有：Local State 的 os_crypt.encrypted_key 去 DPAPI 前缀后
+/// 用 DPAPI 解出 32 字节 AES 密钥）。Linux 用固定口令派生，不需要密钥文件。
+fn cookie_crypto_key(data_dir: &Path) -> Option<Vec<u8>> {
+    #[cfg(target_os = "windows")]
+    {
+        let raw = std::fs::read_to_string(data_dir.join("Local State")).ok()?;
+        let v: Value = serde_json::from_str(&raw).ok()?;
+        let b64 = v.get("os_crypt")?.get("encrypted_key")?.as_str()?;
+        use base64::Engine as _;
+        let blob = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+        // 前 5 字节是 "DPAPI" 标识
+        let body = if blob.starts_with(b"DPAPI") { &blob[5..] } else { &blob[..] };
+        crate::extras::dpapi::unprotect(body)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = data_dir;
+        None
+    }
+}
+
+/// 解密 Chromium Cookie 的 encrypted_value。
+/// 明文（老版本/未加密）直接返回；v10/v11 密文解不开时返回空串（调用方跳过该 Cookie，
+/// 绝不把密文当明文值写进 bili-cookies.json）。
+fn decrypt_cookie_value(enc: &[u8], key: Option<&[u8]>) -> String {
+    if enc.is_empty() {
+        return String::new();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if enc.starts_with(b"v10") {
+            if let Some(k) = key {
+                if k.len() == 32 {
+                    if let Ok(s) = aes_gcm_decrypt(k, &enc[3..]) {
+                        return s;
+                    }
+                }
+            }
+            return String::new();
+        }
+        // 更老的 Chromium：整个密文直接 DPAPI 保护
+        if let Some(p) = crate::extras::dpapi::unprotect(enc) {
+            return String::from_utf8_lossy(&p).to_string();
+        }
+        return String::new();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = key;
+        if enc.starts_with(b"v10") {
+            return aes_cbc_decrypt_peanuts(&enc[3..]).unwrap_or_default();
+        }
+        if enc.starts_with(b"v11") {
+            // v11 用 keyring 里的密钥（Electron safeStorage），迁移时拿不到——跳过
+            return String::new();
+        }
+        return String::from_utf8_lossy(enc).to_string();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = key;
+        String::new()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn aes_gcm_decrypt(key: &[u8], data: &[u8]) -> Result<String, ()> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::{Aes256Gcm, Nonce};
+    if data.len() < 12 + 16 {
+        return Err(());
+    }
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| ())?;
+    let nonce = Nonce::from_slice(&data[..12]);
+    let plain = cipher.decrypt(nonce, &data[12..]).map_err(|_| ())?;
+    Ok(String::from_utf8_lossy(&plain).to_string())
+}
+
+/// Linux Chromium 的 v10：AES-128-CBC，key = PBKDF2-HMAC-SHA1("peanuts", "saltysalt", 1, 16)，
+/// IV 为 16 个空格（Chromium 在无 keyring 时的固定回退口令）。
+#[cfg(target_os = "linux")]
+fn aes_cbc_decrypt_peanuts(data: &[u8]) -> Result<String, ()> {
+    use cbc::cipher::block_padding::Pkcs7;
+    use cbc::cipher::{BlockDecryptMut, KeyIvInit};
+    use cbc::Decryptor;
+    use aes::Aes128;
+    let mut key = [0u8; 16];
+    pbkdf2::pbkdf2_hmac::<sha1::Sha1>(b"peanuts", b"saltysalt", 1, &mut key);
+    let iv = [b' '; 16];
+    let mut buf = data.to_vec();
+    let plain = Decryptor::<Aes128>::new(&key.into(), &iv.into())
+        .decrypt_padded_mut::<Pkcs7>(&mut buf)
+        .map_err(|_| ())?;
+    Ok(String::from_utf8_lossy(plain).to_string())
+}
 
 /// Chromium localStorage 的字符串编码：首字节 0=UTF-16LE，1=Latin-1(8-bit)。
 fn decode_chromium_string(encoding: u8, bytes: &[u8]) -> Option<String> {
@@ -348,6 +548,23 @@ pub fn migrate(core: &Core) -> Result<Value, String> {
         skipped.push("Local Storage（目录不存在）".into());
     }
 
+    // B 站登录账户（Cookies）：Electron 的 Cookies SQLite → 本版 bili-cookies.json
+    let mut cookies_migrated = 0usize;
+    match read_electron_cookies(&src_dir) {
+        Ok(cookies) => {
+            let mut map = core.read_cookies();
+            for (k, v) in &cookies {
+                map.insert(k.clone(), v.clone());
+            }
+            core.write_cookies(&map);
+            cookies_migrated = cookies.len();
+            copied.push("bili-cookies.json（B 站登录账户）".into());
+        }
+        Err(e) => {
+            skipped.push(format!("B 站登录账户（{}）", e));
+        }
+    }
+
     let mut state = read_state(core);
     if let Some(o) = state.as_object_mut() {
         o.insert("migrated".into(), json!(true));
@@ -363,6 +580,7 @@ pub fn migrate(core: &Core) -> Result<Value, String> {
         "skipped": skipped,
         "localStorage": local_storage,
         "localStorageCount": local_storage.len(),
+        "cookiesMigrated": cookies_migrated,
         "electronDataDir": src_dir.to_string_lossy()
     }))
 }
@@ -479,5 +697,76 @@ pub async fn handle(
         "migration:dismiss" => Some(dismiss(core)),
         "migration:uninstall-electron" => Some(uninstall_electron(core)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn decrypts_linux_v10_cookie() {
+        // key = PBKDF2-HMAC-SHA1("peanuts", "saltysalt", 1, 16)，IV = 16 空格，AES-128-CBC + PKCS7
+        let enc = base64::engine::general_purpose::STANDARD
+            .decode("djEwaM67VPKCNgXqpbYQSWSHo5oEj2Zdu1SvpsSYUtV/zaE=")
+            .unwrap();
+        assert_eq!(decrypt_cookie_value(&enc, None), "SESSDATA_TEST_VALUE_123");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn decrypts_windows_v10_cookie() {
+        // AES-256-GCM：key 32 字节（来自 Local State 经 DPAPI），nonce 12 字节 + 密文 + tag
+        let key = base64::engine::general_purpose::STANDARD
+            .decode("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+            .unwrap();
+        let enc = base64::engine::general_purpose::STANDARD
+            .decode("djEwAAECAwQFBgcICQoLEEuYRIaqjVDEBMjd8KUtKNzisgLwLzV41O4hsDySwMt1eAWy")
+            .unwrap();
+        assert_eq!(decrypt_cookie_value(&enc, Some(&key)), "WIN_COOKIE_VALUE_456");
+    }
+
+    #[test]
+    fn reads_bilibili_cookies_from_electron_sqlite() {
+        let dir = std::env::temp_dir().join(format!("bilimusic-cookie-test-{}", std::process::id()));
+        let net = dir.join("Network");
+        std::fs::create_dir_all(&net).unwrap();
+        let db_path = net.join("Cookies");
+        let _ = std::fs::remove_file(&db_path);
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO cookies VALUES (' .bilibili.com', 'SESSDATA', 'plain-sess', x'')",
+                [],
+            )
+            .ok();
+            conn.execute(
+                "INSERT INTO cookies VALUES ('.bilibili.com', 'SESSDATA', 'plain-sess', x'')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO cookies VALUES ('.bilibili.com', 'bili_jct', '', x'763130')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO cookies VALUES ('.github.com', '_octo', 'gh', x'')",
+                [],
+            )
+            .unwrap();
+        }
+        let map = read_electron_cookies(&dir).unwrap();
+        assert_eq!(map.get("SESSDATA").map(|s| s.as_str()), Some("plain-sess"));
+        // 无法解密的 v10（只有前缀、无密文）不产生条目
+        assert!(!map.contains_key("bili_jct"));
+        assert!(!map.contains_key("_octo"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

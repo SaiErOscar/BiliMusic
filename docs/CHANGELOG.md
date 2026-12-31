@@ -5,6 +5,29 @@
 
 ---
 
+## v1.5.2 — Rust 版登录账户补迁 + Linux 托盘 + 深色下拉框修复
+
+**发布日期：2026-12-31**
+
+> 本版补上 Linux 桌面体验：Electron 与 Rust 版都有可用的系统托盘，Rust 版托盘弹窗文字正常显示并可选托盘样式；同时修掉 Rust 版迁移漏掉的 B 站登录账户与 Linux 深色下拉框白底浅字。
+
+### 新增
+
+- **Linux：Electron 版系统托盘**：新增 AppIndicator 托盘菜单，含「显示主窗口 / 播放暂停 / 上一首 / 下一首 / 显示或隐藏桌面歌词 / 解锁桌面歌词 / 退出」。
+- **Linux：Rust 版托盘改用 ksni 后端**：托盘弹窗可正常显示文字；新增「托盘样式」设置，可在「统一弹窗」与「系统原生菜单」之间切换。
+
+### 修复
+
+- **Rust 版「完全迁移」漏迁 B 站登录账户**：现在会读取旧版 Electron 的 Chromium Cookies（新版 `userData/Network/Cookies`、旧版 `userData/Cookies`，含 `v10` 密文解密）并写入 `bili-cookies.json`；此前已迁移过的用户会再次提示补迁 B 站登录账户。
+- **Rust 版（Linux / WebKitGTK）深色模式下拉选择框白底浅字**：为 `select` 加 `appearance: none` 与自绘箭头，深色下与主题一致；桌面歌词窗内的 `select` 同步修复。
+- **Rust 版托盘弹窗背景**：修复托盘弹窗在透明窗口创建失败时缺少背景的问题。
+
+### 测试
+
+- 本地 `typecheck` / `lint` / `npm test` / `npm run build` 与 Rust `cargo check` 由发版流程统一验证。
+
+---
+
 ## v1.5.1 — Electron 迁移引导 + Rust 版 MV 导出 / Trae 中国版 / Linux 构建
 
 **发布日期：2026-12-28**

@@ -319,6 +319,44 @@ pub fn show_tray_popup(app: &AppHandle, rect: Rect) {
     let _ = win.set_focus();
 }
 
+/// v1.5.2：按主显示器工作区**右上角**定位弹窗（Linux 的 ksni 后端拿不到托盘图标矩形，
+/// `rect()` 恒为 `None`，只能贴屏幕角落）。
+fn corner_position(app: &AppHandle) -> Option<(f64, f64)> {
+    let monitor = app.primary_monitor().ok().flatten()?;
+    let sf = monitor.scale_factor();
+    let wa = monitor.work_area();
+    let w = POPUP_W * sf;
+    let margin = EDGE_MARGIN * sf;
+    let min_x = wa.position.x as f64;
+    let x = (wa.position.x as f64 + wa.size.width as f64 - w - margin).max(min_x);
+    let y = wa.position.y as f64 + margin;
+    Some((x.round(), y.round()))
+}
+
+/// v1.5.2：在屏幕工作区右上角显示托盘弹窗并聚焦（Linux 统一弹窗 / 菜单首项「打开托盘面板…」用）。
+pub fn show_tray_popup_at_corner(app: &AppHandle) {
+    let Some(win) = ensure_popup(app) else { return };
+    if let Some((x, y)) = corner_position(app) {
+        let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
+    }
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+/// 失焦隐藏后的短暂窗口内把下一次点击视为「关闭」，返回 true 表示不再弹回。
+fn recently_blur_hidden() -> bool {
+    if let Ok(mut g) = LAST_BLUR_HIDE.lock() {
+        if let Some(t) = *g {
+            if t.elapsed() < Duration::from_millis(250) {
+                *g = None;
+                return true;
+            }
+        }
+        *g = None;
+    }
+    false
+}
+
 /// 右键托盘图标：显示 / 隐藏弹窗（与 Electron `toggleTrayWindow()` 一致）。
 pub fn toggle_tray_popup(app: &AppHandle, rect: Rect) {
     if let Some(w) = app.get_webview_window(POPUP_LABEL) {
@@ -327,17 +365,33 @@ pub fn toggle_tray_popup(app: &AppHandle, rect: Rect) {
             return;
         }
     }
-    if let Ok(mut g) = LAST_BLUR_HIDE.lock() {
-        if let Some(t) = *g {
-            if t.elapsed() < Duration::from_millis(250) {
-                // 刚才是因为点击托盘图标而失焦隐藏的：本次右键视为「关闭」，不再弹回
-                *g = None;
-                return;
-            }
-        }
-        *g = None;
+    // 刚才是因为点击托盘图标而失焦隐藏的：本次点击视为「关闭」，不再弹回
+    if recently_blur_hidden() {
+        return;
     }
     show_tray_popup(app, rect);
+}
+
+/// v1.5.2：托盘图标左键（Linux 统一弹窗）/ 中键：切换工作区右上角的托盘弹窗。
+pub fn toggle_tray_popup_at_corner(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(POPUP_LABEL) {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+            return;
+        }
+    }
+    if recently_blur_hidden() {
+        return;
+    }
+    show_tray_popup_at_corner(app);
+}
+
+/// v1.5.2：当前是否为「统一弹窗」托盘样式（读 Core 里持久化的 tray_style，缺省 unified）。
+pub fn is_unified_style(app: &AppHandle) -> bool {
+    match app.try_state::<crate::state::Core>() {
+        Some(core) => core.tray_style() == "unified",
+        None => true,
+    }
 }
 
 /// 托盘弹窗页面（`http://127.0.0.1:<port>/tray`）。
@@ -395,7 +449,9 @@ pub const TRAY_HTML: &str = r####"<!doctype html>
       overflow: hidden;
       color: var(--tray-text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-      background: transparent;
+      /* v1.5.2：即使 Linux 透明窗口合成失败，也不至于白底白字（深色底 + 圆角兜底） */
+      background: var(--tray-menu-bg);
+      border-radius: 22px;
     }
     .menu {
       width: 100%;
@@ -465,6 +521,9 @@ pub const TRAY_HTML: &str = r####"<!doctype html>
       background: var(--tray-btn-bg);
       cursor: pointer;
       font: 780 13px/1 system-ui, sans-serif;
+      /* v1.5.2：WebKitGTK 下按钮默认外观会盖掉自绘背景/文字 */
+      -webkit-appearance: none;
+      appearance: none;
       transition: transform .16s ease, background .16s ease, opacity .16s ease;
     }
     button:hover { background: var(--tray-btn-bg-hover); transform: translateY(-1px); }

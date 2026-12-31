@@ -444,6 +444,10 @@ export interface MigrationDetectResult {
   migrated: boolean
   dismissed: boolean
   shouldPrompt: boolean
+  /** v1.5.2：旧版 Electron 的 Cookies 里是否有 B 站登录态 */
+  cookiesAvailable?: boolean
+  /** v1.5.2：旧版有 B 站登录 Cookie 而本版还没有 → 需要补迁账户 */
+  cookiesPending?: boolean
   platform: string
 }
 
@@ -455,6 +459,8 @@ export interface MigrationMigrateResult {
   /** 旧版 Chromium localStorage 的键值（歌单/我喜欢/最近播放/下载记录等），由渲染层写入本版 localStorage */
   localStorage: Record<string, string>
   localStorageCount: number
+  /** v1.5.2：从旧版 Cookies 迁过来的 B 站 Cookie 条数（0 表示旧版没有登录态） */
+  cookiesMigrated?: number
   electronDataDir: string
 }
 
@@ -495,6 +501,10 @@ declare global {
       onFullscreenChange?: (callback: (isFullscreen: boolean) => void) => () => void
       updateTrayPlayerState?: (state: TrayPlayerState) => void
       onTrayPlayerCommand?: (callback: (command: TrayPlayerCommand) => void) => () => void
+      /** v1.5.2：Linux Rust 版托盘样式切换（unified 统一弹窗 / native 系统原生菜单）；Electron 与其它平台不提供 */
+      tray?: {
+        setStyle?: (style: 'unified' | 'native') => Promise<{ ok: boolean }>
+      }
       updateMiniPlayerState?: (state: MiniPlayerState) => void
       /** v1.4.21-pre1：仅进度变化的轻量通道 */
       updateMiniProgress?: (progress: number, duration: number) => void

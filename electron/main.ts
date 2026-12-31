@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Tray, ipcMain, nativeImage, net, protocol, screen, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, net, protocol, screen, session, shell } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
@@ -664,6 +664,26 @@ function createTray() {
   if (tray) return
   tray = new Tray(createTrayIcon())
   tray.setToolTip('BiliMusic')
+  /*
+   * v1.5.2：Linux 托盘走 AppIndicator / StatusNotifierItem。
+   * 它必须调用 setContextMenu 才会显示图标，且 click / right-click 事件不会被触发——
+   * 所以 Linux 上只用原生菜单，不注册 click 监听、也不创建自绘托盘弹窗。
+   * 菜单文案与 Rust 版（src-tauri/src/lib.rs）保持一致。
+   */
+  if (process.platform === 'linux') {
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示主窗口', click: () => showMainWindow() },
+      { label: '播放 / 暂停', click: () => sendTrayCommand('toggle-play') },
+      { label: '上一首', click: () => sendTrayCommand('prev') },
+      { label: '下一首', click: () => sendTrayCommand('next') },
+      { type: 'separator' },
+      { label: '显示 / 隐藏桌面歌词', click: () => sendTrayCommand('toggle-lyric') },
+      { label: '解锁桌面歌词', click: () => sendTrayCommand('unlock-lyric') },
+      { type: 'separator' },
+      { label: '退出', click: () => sendTrayCommand('quit') },
+    ]))
+    return
+  }
   tray.on('click', showMainWindow)
   tray.on('double-click', showMainWindow)
   if (!isHarmonyOS) {
@@ -705,7 +725,7 @@ function sendTrayCommand(command: TrayCommand) {
     trayWindow?.close()
     mainWindow?.destroy()
     app.quit()
-
+    return
   }
   mainWindow?.webContents.send('tray:player-command', command)
 }

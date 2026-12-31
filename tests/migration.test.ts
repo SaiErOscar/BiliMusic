@@ -299,3 +299,98 @@ describe('App 挂载与类型接线', () => {
     expect(read('src/types/electron.d.ts')).toMatch(/migration\?:/)
   })
 })
+
+describe('v1.5.2：迁移补全 B 站登录账户（Cookies）', () => {
+  const rs = read('src-tauri/src/migration.rs')
+
+  it('migration.rs 从 Electron 的 Cookies SQLite 读 B 站 Cookie 并写 bili-cookies.json', () => {
+    expect(rs).toMatch(/Network.*Cookies|Cookies/)
+    expect(rs).toContain('FROM cookies')
+    expect(rs).toMatch(/bilibili\.com/)
+    expect(rs).toContain('SESSDATA')
+    expect(rs).toMatch(/bili-cookies\.json|write_cookies/)
+    // 解密 v10（Windows AES-256-GCM / Linux AES-128-CBC）
+    expect(rs).toContain('v10')
+    expect(rs).toMatch(/aes_gcm_decrypt|Aes256Gcm/)
+    expect(rs).toMatch(/pbkdf2|peanuts/)
+    // detect 支持「已迁移但缺登录态」时再次提示
+    expect(rs).toContain('cookiesPending')
+    expect(rs).toContain('cookiesMigrated')
+  })
+
+  it('Cargo.toml 含迁移所需依赖（rusqlite / aes-gcm / pbkdf2 / sha1）', () => {
+    const toml = read('src-tauri/Cargo.toml')
+    for (const dep of ['rusqlite', 'aes-gcm', 'pbkdf2', 'sha1']) expect(toml).toContain(dep)
+  })
+
+  it('渲染层类型含 cookiesPending / cookiesMigrated', () => {
+    const dts = read('src/types/electron.d.ts')
+    expect(dts).toContain('cookiesPending?: boolean')
+    expect(dts).toContain('cookiesMigrated?: number')
+  })
+})
+
+describe('v1.5.2：MigrationGate 补迁登录账户文案', () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    localStorage.clear()
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+    delete mockPlatform.migration
+  })
+
+  const flush = async () => {
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+  }
+  const button = (text: string) =>
+    Array.from(container.querySelectorAll('button')).find((b) => (b.textContent || '').includes(text))
+
+  it('已迁移但缺登录态（cookiesPending）：标题与按钮收窄到补迁账户', async () => {
+    const m = makeMigration({
+      detect: vi.fn(async () => ({ ...detected, migrated: true, cookiesPending: true, cookiesAvailable: true, shouldPrompt: true })),
+    })
+    mockPlatform.migration = m
+    await act(async () => root.render(createElement(MigrationGate)))
+    await flush()
+    expect(container.textContent).toContain('检测到可补迁的 B 站登录账户')
+    expect(container.textContent).toContain('SESSDATA')
+    expect(button('补迁登录账户')).toBeTruthy()
+    expect(button('卸载 Electron 版')).toBeUndefined()
+    await act(async () => { button('补迁登录账户')!.click() })
+    await flush()
+    expect(m.migrate).toHaveBeenCalledTimes(1)
+  })
+
+  it('迁移结果展示迁过来的 Cookie 条数', async () => {
+    const m = makeMigration({
+      migrate: vi.fn(async () => ({
+        ok: true,
+        copied: ['renderer-persistent-store.json', 'bili-cookies.json（B 站登录账户）'],
+        skipped: [],
+        localStorage: {},
+        localStorageCount: 0,
+        cookiesMigrated: 6,
+        electronDataDir: '/home/user/.config/bilimusic',
+      })),
+    })
+    mockPlatform.migration = m
+    await act(async () => root.render(createElement(MigrationGate)))
+    await flush()
+    await act(async () => { button('完全迁移')!.click() })
+    await flush()
+    expect(container.textContent).toContain('B 站登录账户（6 个 Cookie）')
+  })
+})

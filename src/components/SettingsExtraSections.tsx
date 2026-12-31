@@ -5,11 +5,11 @@
  * 两个板块都是自带状态的小组件（MCP 状态 / 发现配置、开机自启是否已注册）。
  */
 import { useEffect, useRef, useState } from 'react'
-import { Plug, Power, Copy, Check, BookOpen } from 'lucide-react'
+import { Plug, Power, Copy, Check, BookOpen, PanelTop } from 'lucide-react'
 import { platform } from '@/platform'
 import { useAppSettings } from '@/hooks/useAppSettings'
 import { useModalFocus } from '@/hooks/useModalFocus'
-import { SettingsGroup, SettingsRow, ToggleSwitch } from '@/pages/settingsControls'
+import { SettingsGroup, SettingsRow, StyledSelect, ToggleSwitch } from '@/pages/settingsControls'
 
 /** v1.4.20 修订：手动配置 JSON 从设置页内联块收进弹窗，减少右栏高度（MCP 分组 686 → 407px）。 */
 function McpConfigModal({ configJson, onClose }: { configJson: string; onClose: () => void }) {
@@ -172,6 +172,42 @@ export function StartupGuideGroup({ onShowOnboarding }: { onShowOnboarding: () =
             重新查看新手引导
           </button>
         </div>
+      </SettingsRow>
+    </SettingsGroup>
+  )
+}
+
+/**
+ * v1.5.2：Linux（Rust 版）托盘交互样式。
+ *
+ * 仅当 shim 暴露 platform.tray.setStyle（Linux Rust 版）时显示；Electron 版与其它平台隐藏。
+ * - 统一弹窗：不挂原生菜单，双击托盘图标（或按中键）打开自绘托盘面板；
+ * - 系统原生菜单：单击托盘图标弹出系统菜单（菜单首项也可打开统一弹窗）。
+ */
+const TRAY_STYLE_UNIFIED = '统一弹窗（双击托盘图标）'
+const TRAY_STYLE_NATIVE = '系统原生菜单（单击）'
+
+export function TrayStyleGroup() {
+  const { settings, setAppSettings } = useAppSettings()
+  const setStyle = platform.tray?.setStyle
+  if (!setStyle) return null
+  const current: 'unified' | 'native' = settings.trayStyle === 'native' ? 'native' : 'unified'
+  const choose = (label: string) => {
+    const next: 'unified' | 'native' = label === TRAY_STYLE_NATIVE ? 'native' : 'unified'
+    setAppSettings({ trayStyle: next })
+    setStyle(next).catch(() => {})
+  }
+  return (
+    <SettingsGroup title="托盘" icon={<PanelTop size={20} />} className="settings-span">
+      <SettingsRow
+        label="托盘交互样式"
+        description="统一弹窗：Linux 上双击托盘图标（或按中键）打开自绘托盘面板；系统原生菜单：单击托盘图标弹出系统菜单"
+      >
+        <StyledSelect
+          value={current === 'native' ? TRAY_STYLE_NATIVE : TRAY_STYLE_UNIFIED}
+          onChange={choose}
+          options={[TRAY_STYLE_UNIFIED, TRAY_STYLE_NATIVE]}
+        />
       </SettingsRow>
     </SettingsGroup>
   )

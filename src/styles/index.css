@@ -4144,7 +4144,15 @@ body {
   padding: 0 34px 0 12px;
   border-radius: 999px;
   border: 1px solid var(--glass-border);
-  background: var(--color-card); /* v1.4.4-pre3：原生 select 展开列表底色取自此 background，必须不透明，半透明玻璃会被 Chromium 混白导致深色下选项不可读 */
+  /* v1.5.2：WebKitGTK（Tauri Linux）把 <select> 画成原生 GTK 控件——CSS 的深色背景会被忽略、按浅色 GTK 主题画白底，
+     文字却用 CSS 的浅色前景色，深色模式变成白底白字。关闭原生外观交给 CSS 绘制后恢复正常，下拉箭头用内联 SVG 自绘。 */
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--color-card); /* v1.4.4-pre3：原生 select 展开列表底色取自此 background，必须不透明，半透明玻璃会被 Chromium 混白导致深色下选项不可读 */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239499A0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 10px 6px;
   color: var(--color-foreground);
   cursor: pointer;
   outline: 0;
@@ -5860,7 +5868,8 @@ body {
 .wb-panel .settings-input,
 .wb-panel .settings-select {
   color: var(--color-foreground);
-  background: var(--glass-bg, rgba(255, 255, 255, 0.08));
+  /* v1.5.2：用 background-color 而非 background 简写，避免重置 .settings-select 的自绘下拉箭头 background-image */
+  background-color: var(--glass-bg, rgba(255, 255, 255, 0.08));
   border-color: var(--glass-border, rgba(255, 255, 255, 0.14));
 }
 
@@ -5883,7 +5892,7 @@ body {
 [data-theme='light'] .ai-sheet .settings-select,
 [data-theme='light'] .wb-panel .settings-input,
 [data-theme='light'] .wb-panel .settings-select {
-  background: #f5f5f7;
+  background-color: #f5f5f7;
   color: #1c1c1e;
   border-color: rgba(0, 0, 0, 0.12);
 }
@@ -7264,10 +7273,17 @@ span.eq-preset {
 .local-search button:hover { opacity: 0.7; }
 
 .local-sort {
-  padding: 7px 11px;
+  /* v1.5.2：与 .settings-select 同理，WebKitGTK 下关闭原生外观，深色模式不再白底白字；箭头自绘 */
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 7px 30px 7px 11px;
   border-radius: 999px;
   border: 1px solid var(--glass-border);
-  background: var(--glass-bg);
+  background-color: var(--glass-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239499A0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 10px 6px;
   color: var(--color-foreground);
   font-size: 12.5px;
   font-family: inherit;

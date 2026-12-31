@@ -3,6 +3,7 @@ import ErrorBoundary from '@/components/ErrorBoundary'
 import { Routes, Route } from 'react-router-dom'
 import { useAutoSync } from '@/hooks/useAutoSync'
 import { platform } from '@/platform'
+import { loadAppSettings } from '@/utils/storage'
 import { useAutoBiliFavoritesSync } from '@/hooks/useAutoBiliFavoritesSync'
 import { PlayerProvider } from '@/contexts/PlayerContext'
 import { NowPlayingProvider } from '@/contexts/NowPlayingContext'
@@ -63,6 +64,9 @@ export default function App() {
   // 渲染层成功挂载后回报主进程：确认当前（可能是 OTA 热补丁的）渲染包可用，避免下次启动误回滚
   useEffect(() => {
     platform.runtime?.notifyRendererReady?.()
+    // v1.5.2：启动时把持久化的托盘样式同步给 Rust 侧（仅 Linux Rust 版暴露 setStyle）
+    const trayStyle = loadAppSettings().trayStyle || 'unified'
+    platform.tray?.setStyle?.(trayStyle).catch(() => {})
   }, [])
 
   // 云同步自动触发（启动 + 改动防抖 + 周期）

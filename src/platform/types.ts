@@ -194,7 +194,10 @@ export type PlatformShell = Pick<
 export type PlatformTray = Pick<
   Window['electronAPI'],
   'updateTrayPlayerState' | 'onTrayPlayerCommand'
->
+> & {
+  /** v1.5.2：Linux Rust 版托盘样式切换（unified 统一弹窗 / native 系统原生菜单）；Electron 与其它平台缺失 */
+  setStyle?: (style: 'unified' | 'native') => Promise<{ ok: boolean }>
+}
 
 /**
  * 桌面歌词/迷你窗能力：播放状态推送、小窗命令订阅、桌面歌词可见态查询/订阅/开关、

@@ -100,10 +100,16 @@ export const electronPlatform: Platform = {
       openExternal: a.openExternal,
     }
   },
-  /** v1.4.4-pre1：托盘（播放状态推送与菜单命令订阅），手机端无此能力 */
+  /** v1.4.4-pre1：托盘（播放状态推送与菜单命令订阅），手机端无此能力；v1.5.2 增 Linux Rust 版样式切换 */
   get tray() {
     const a = api()
-    return a ? { updateTrayPlayerState: a.updateTrayPlayerState, onTrayPlayerCommand: a.onTrayPlayerCommand } : undefined
+    return a
+      ? {
+          updateTrayPlayerState: a.updateTrayPlayerState,
+          onTrayPlayerCommand: a.onTrayPlayerCommand,
+          setStyle: a.tray?.setStyle,
+        }
+      : undefined
   },
   /** v1.4.4-pre2：桌面歌词/迷你窗（状态推送、命令订阅、歌词可见态、播放页开关），手机端无此能力 */
   get miniWindow() {

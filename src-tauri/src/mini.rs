@@ -1325,7 +1325,7 @@ pub const MINI_HTML: &str = r####"
     font-size: 11px; line-height: 1.3; min-width: 240px;
   }
   body.light #appearPanel { background: rgba(250, 250, 252, .97); border-color: rgba(0, 0, 0, .1); color: #333; }
-  body.light #appearPanel select { color-scheme: light; background: #ffffff; color: #333; border-color: rgba(0,0,0,.15); }
+  body.light #appearPanel select { color-scheme: light; background-color: #ffffff; color: #333; border-color: rgba(0,0,0,.15); }
   body.light #appearPanel select option { background: #ffffff; color: #333; }
   #appearPanel.open { display: block; }
   #appearPanel .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 3px 0; }
@@ -1338,8 +1338,10 @@ pub const MINI_HTML: &str = r####"
   #appearPanel .ap-right.dim input[type="color"] { cursor: not-allowed; pointer-events: none; }
   #appearPanel input[type="color"] { width: 34px; height: 22px; border: none; border-radius: 5px; background: none; cursor: pointer; padding: 0; }
   #appearPanel input[type="range"] { width: 96px; accent-color: var(--ctrl-color); cursor: pointer; }
-  /* 原生 select 展开列表配色由 color-scheme 决定，不跟 CSS 背景色，故显式指定 */
-  #appearPanel select { color-scheme: dark; width: 132px; max-width: 132px; font-size: 12px; padding: 2px 4px; border-radius: 6px; background: #2a2a2e; color: #eee; border: 1px solid rgba(255,255,255,.18); cursor: pointer; }
+  /* 原生 select 展开列表配色由 color-scheme 决定，不跟 CSS 背景色，故显式指定。
+     v1.5.2：WebKitGTK（Tauri Linux）把 <select> 画成原生 GTK 控件，深色下会被画成白底 + 浅色字；
+     关闭原生外观后由 CSS 绘制底色，并用内联 SVG 自绘下拉箭头（background-color 而非简写，避免覆盖箭头）。 */
+  #appearPanel select { color-scheme: dark; -webkit-appearance: none; appearance: none; width: 132px; max-width: 132px; font-size: 12px; padding: 2px 20px 2px 6px; border-radius: 6px; background-color: #2a2a2e; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239499A0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 6px center; background-size: 9px 5px; color: #eee; border: 1px solid rgba(255,255,255,.18); cursor: pointer; }
   #appearPanel select option { background: #2a2a2e; color: #eee; }
   #appearPanel .val { width: 34px; text-align: right; opacity: .7; font-variant-numeric: tabular-nums; }
 </style>
