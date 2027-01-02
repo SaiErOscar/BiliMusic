@@ -397,6 +397,12 @@ export interface PlatformFfmpeg {
   onProgress: (callback: (progress: FfmpegProgress) => void) => () => void
 }
 
+/** v1.5.3 恢复初始设置：主进程/Rust 侧清理本机数据的结果 */
+export interface PlatformResetResult {
+  ok: boolean
+  message?: string
+}
+
 export interface Platform {
   download?: PlatformDownload
   auth?: PlatformAuth
@@ -439,4 +445,9 @@ export interface Platform {
   autoStart?: PlatformAutoStart
   /** v1.4.22+ 按需版 ffmpeg 管理（设置 → 关于 → ffmpeg 管理） */
   ffmpeg?: PlatformFfmpeg
+  /**
+   * v1.5.3 恢复初始设置：清理主进程/Rust 侧本机数据（AI 配置、WorkBuddy/Trae 凭证、
+   * 用户画像、WebDAV 配置等）。可选能力：非桌面端或老后端缺失时，调用方仅清 renderer localStorage。
+   */
+  resetAll?: () => Promise<PlatformResetResult>
 }

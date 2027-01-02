@@ -50,22 +50,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [showLogin, setShowLogin] = useState(false)
 
   const checkLogin = useCallback(async () => {
+    let status: { isLoggedIn: boolean }
     try {
-      const status = await getLoginStatus()
-      setIsLoggedIn(status.isLoggedIn)
-      if (status.isLoggedIn) {
-        const info = await getUserInfo()
+      status = await getLoginStatus()
+    } catch {
+      // v1.5.3：登录态查询本身失败（网络/风控/平台异常）时不清缓存、不改判未登录，保留现有状态
+      setLoading(false)
+      return
+    }
+    if (!status.isLoggedIn) {
+      // 只有 getLoginStatus 明确未登录才清缓存并置未登录
+      setIsLoggedIn(false)
+      clearCachedUser()
+      setUsername('未登录')
+      setAvatar('')
+      setLoading(false)
+      return
+    }
+    // 登录态已确认：后续拿昵称失败（如 nav 请求被风控/网络波动）不能把已登录误判成未登录
+    setIsLoggedIn(true)
+    const keepCachedUser = () => {
+      const cachedUser = loadCachedUser()
+      setUsername(cachedUser?.username || '已登录（未能获取昵称）')
+      setAvatar(cachedUser?.avatar || '')
+    }
+    try {
+      const info = await getUserInfo()
+      if (info?.isLogin && info.uname) {
         setUsername(info.uname)
         setAvatar(info.face)
         saveCachedUser(info.uname, info.face)
       } else {
-        clearCachedUser()
-        setUsername('未登录')
-        setAvatar('')
+        keepCachedUser()
       }
     } catch {
-      setIsLoggedIn(false)
-      clearCachedUser()
+      keepCachedUser()
     } finally {
       setLoading(false)
     }

@@ -23,8 +23,41 @@ interface BiliFetchOptions {
   params?: Record<string, string | number>
 }
 
+/**
+ * v1.5.3：把平台代理通道抛出的错误统一成 BiliApiError，保留 code 语义。
+ * 平台通道（Electron parseBiliResponse / Rust bili_fetch_json）在 code!=0 时抛：
+ *   Error(`B站接口错误（${code}）：${message}`)
+ * 或 HTTP/非 JSON 的异常文本。
+ */
+function toBiliApiError(err: unknown, path: string): BiliApiError {
+  if (err instanceof BiliApiError) return err
+  const message = err instanceof Error ? err.message : String(err)
+  const m = /B站接口错误[（(](-?\d+)[）)]\s*[：:]?\s*(.*)/.exec(message)
+  if (m) return new BiliApiError(Number(m[1]), m[2] || message, path)
+  return new BiliApiError(-1, message, path)
+}
+
 async function biliFetch<T>(path: string, options: BiliFetchOptions = {}): Promise<T> {
   const { credentials = 'include', params } = options
+
+  /*
+   * v1.5.3：桌面端优先走平台代理通道（Electron 主进程 net.fetch / Rust 侧 bili_fetch_json）。
+   *
+   * 根因：Rust 版把 B 站 Cookie 存在 bili-cookies.json（Rust 状态），WebKit 渲染层的
+   * Cookie 罐里没有；渲染层 fetch 调 nav 会返回 -101 → 抛错 → 登录态被误判为未登录。
+   * 平台代理通道两端都自动带 Cookie，且与原先 httpRequest 的语义一致：
+   * code!=0 时抛错、成功时只返回 data。
+   * 移动端 / Web 没有 biliRequest 能力时保留原 httpRequest 兜底路径。
+   */
+  const proxyFetch = platform.biliRequest?.fetchBiliJson
+  if (proxyFetch) {
+    try {
+      const data = await proxyFetch(path, params)
+      return data as T
+    } catch (err) {
+      throw toBiliApiError(err, path)
+    }
+  }
 
   const data = await httpRequest<{ code: number; message: string; data: T }>(`${BILI_API}${path}`, {
     credentials,

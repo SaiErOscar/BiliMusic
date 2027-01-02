@@ -8,6 +8,7 @@ import {
   applyBackup,
   restoreBackupAccount,
   describeBackupContents,
+  extractBackupAccount,
   normalizeBackupSelection,
   selectionHasSecrets,
   DEFAULT_BACKUP_SELECTION,
@@ -37,8 +38,11 @@ type Phase =
   | { name: 'm3u'; step: 'picked' | 'busy' }
   | { name: 'result' }
 
+/** v1.5.3：账号三态（不再把「有账号但缺 UID」误判成不含账号或账号一致） */
+type BackupAccountState = 'none' | 'uid-unknown' | 'same' | 'different'
+
 interface AccountChoice {
-  same: boolean
+  state: BackupAccountState
   currentName: string
   currentUid: string
   backupName: string
@@ -307,14 +311,25 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
       setPendingPayload(payload)
       setImportContents(describeBackupContents(payload))
       const cur = await platform.auth?.getCookies?.()
-      const backupUid = payload.account?.dedeUserId || ''
+      /*
+       * v1.5.3：兼容旧格式（account 是字符串 / 凭证落在 payload.cookies 等）统一取出账号，
+       * 并以 SESSDATA 是否存在判断「备份是否含账号」——只要带 SESSDATA 就不能说不含账号。
+       */
+      const backupAcc = extractBackupAccount(payload)
+      const backupUid = backupAcc?.dedeUserId || ''
+      const hasCredential = !!backupAcc?.sessdata
       const currentUid = cur?.dedeUserId || ''
-      const same = !!backupUid && backupUid === currentUid
+      const currentLoggedIn = !!(cur?.isLoggedIn || (cur?.sessdata && currentUid))
+      let state: BackupAccountState
+      if (!hasCredential) state = 'none'
+      else if (!backupUid) state = 'uid-unknown'
+      else if (currentUid && backupUid === currentUid) state = 'same'
+      else state = 'different'
       setAccount({
-        same: same || !backupUid,
-        currentName: cur?.isLoggedIn ? (curName || '已登录') : '未登录',
+        state,
+        currentName: currentLoggedIn ? (curName || '已登录') : '未登录',
         currentUid,
-        backupName: payload.account?.username || '（备份内未记录用户名）',
+        backupName: backupAcc?.username || '（备份内未记录用户名）',
         backupUid,
       })
       setPhase({ name: 'import', step: 'account' })
@@ -336,14 +351,18 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
 
       let switched = false
       if (switchAccount) {
-        if (payload.account?.sessdata && payload.account?.dedeUserId) {
-          const r = await restoreBackupAccount(payload.account)
+        // v1.5.3：只要备份带 SESSDATA 就尝试恢复；缺 UID 时 restoreBackupAccount 会用 nav 补全
+        const backupAcc = extractBackupAccount(payload)
+        if (backupAcc?.sessdata) {
+          const r = await restoreBackupAccount(backupAcc)
           switched = r.ok
           await checkLogin().catch(() => undefined)
-          if (!r.loginVerified) {
+          if (!r.ok) {
+            notes.push(r.message || '切换账号失败')
+          } else if (!r.loginVerified) {
             notes.push(r.message || '凭证已写入，但登录态未通过验证，若收藏夹无法加载请重新登录')
           } else {
-            notes.push(`已切换到账号「${r.uname || payload.account.username}」并验证登录成功`)
+            notes.push(`已切换到账号「${r.uname || backupAcc.username || '未知'}」并验证登录成功${r.uidResolved ? '（已补全账号 UID）' : ''}`)
           }
         } else {
           notes.push('备份中不含登录凭证，未切换账号')
@@ -573,21 +592,41 @@ export default function BackupModal({ onClose, webdavConfigured }: BackupModalPr
             {importContents.length > 0 && (
               <p className="bm-hint">这份备份包含：{importContents.join('、')}</p>
             )}
-            {account.same ? (
+            {account.state === 'none' && (
               <>
-                <p className="bm-hint">账号一致或备份不含账号，将把数据合并到本机。</p>
+                <p className="bm-hint">备份中不含 B 站登录凭证（导出时未包含账号），将把数据合并到本机。</p>
                 <DeleteSourceOption pending={pendingSource} checked={deleteSource} onChange={setDeleteSource} />
                 <div className="bm-actions">
                   <button type="button" className="bm-btn ghost" onClick={cancel}>取消</button>
                   <button type="button" className="bm-btn primary" onClick={() => finishImport(false)} disabled={busy}>确认导入合并</button>
                 </div>
               </>
-            ) : (
+            )}
+            {account.state === 'same' && (
+              <>
+                <p className="bm-hint">备份账号与当前账号一致（{account.backupName}），将把数据合并到本机。</p>
+                <DeleteSourceOption pending={pendingSource} checked={deleteSource} onChange={setDeleteSource} />
+                <div className="bm-actions">
+                  <button type="button" className="bm-btn ghost" onClick={cancel}>取消</button>
+                  <button type="button" className="bm-btn primary" onClick={() => finishImport(false)} disabled={busy}>确认导入合并</button>
+                </div>
+              </>
+            )}
+            {(account.state === 'different' || account.state === 'uid-unknown') && (
               <>
                 <div className="bm-warn">
                   <AlertTriangle size={18} />
-                  <p>备份账号与当前账号不同。<br />当前：{account.currentName}<br />备份：{account.backupName}</p>
+                  <p>
+                    {account.state === 'different'
+                      ? '备份账号与当前账号不同。'
+                      : `备份包含 B 站账号（用户名：${account.backupName}）。`}
+                    <br />当前：{account.currentName}{account.currentUid ? `（UID ${account.currentUid}）` : ''}
+                    <br />备份：{account.backupName}{account.backupUid ? `（UID ${account.backupUid}）` : '（未记录 UID，切换时向 B 站补全）'}
+                  </p>
                 </div>
+                {account.state === 'uid-unknown' && (
+                  <p className="bm-hint">备份中记录了 SESSDATA 但未记录账号 UID；选择「切换到备份账号」时会先用 SESSDATA 向 B 站查询 UID 再写入登录凭证。</p>
+                )}
                 <p className="bm-hint">导入会合并数据；设置项将以备份覆盖本机。请选择对登录账号的处理：</p>
                 <div className="bm-actions">
                   <button type="button" className="bm-btn ghost" onClick={() => finishImport(false)} disabled={busy}>保留当前账号</button>

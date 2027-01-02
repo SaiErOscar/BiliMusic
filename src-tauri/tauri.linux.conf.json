@@ -14,7 +14,8 @@
     "linux": {
       "deb": {
         "section": "sound",
-        "priority": "optional"
+        "priority": "optional",
+        "desktopTemplate": "linux/bilimusic.desktop.hbs"
       },
       "appimage": {
         "bundleMediaFramework": false

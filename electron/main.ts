@@ -28,6 +28,27 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const isHarmonyOS = (process.platform as string) === 'openharmony'
 
+/*
+ * v1.5.3：Linux 下让 Electron 版的桌面身份与 Rust 版区分开。
+ * 实测（Electron 36.9.5 + X11）：app.setDesktopName 与 --class 都不改变 WM_CLASS，
+ * 只有 app.setName 会同时改 WM_CLASS 的 instance/class（"bilimusic electron" / "BiliMusic Electron"）。
+ * 但 app.setName 也会把 userData 默认路径改成 ~/.config/BiliMusic Electron，
+ * 所以必须显式把 userData 固定回旧的 ~/.config/bilimusic，避免丢配置。
+ * desktop 文件名仍为 bilimusic.desktop（electron-builder 由 executableName 生成），
+ * setDesktopName 让 Wayland 的 app_id 与它对齐。
+ */
+if (process.platform === 'linux') {
+  try {
+    const appDataDir = app.getPath('appData')
+    app.setName('BiliMusic Electron')
+    app.setPath('userData', path.join(appDataDir, 'bilimusic'))
+    // electron.d.ts（Electron 36）未声明 setDesktopName，但运行时存在；可选调用让 Wayland 的 app_id 与 bilimusic.desktop 对齐
+    ;(app as unknown as { setDesktopName?: (name: string) => void }).setDesktopName?.('bilimusic.desktop')
+  } catch {
+    /* 桌面身份设置失败不影响启动 */
+  }
+}
+
 // v1.4.20：单实例锁——MCP 发现文件在 userData 下是全局唯一路径。
 // 双实例会互相覆盖端口/token，后退出者还会误删另一实例的发现文件。
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
@@ -155,6 +176,8 @@ let pendingTrayShow: { x: number; y: number } | null = null
 let isQuitting = false
 let quitCleaned = false
 let forceExitTimer: ReturnType<typeof setTimeout> | null = null
+type TrayStyle = 'unified' | 'native'
+let trayStyle: TrayStyle = 'unified'
 
 // v1.4.19-pre3：新增 unlock-lyric（锁定穿透的托盘出口）
 type TrayCommand = 'toggle-play' | 'next' | 'prev' | 'show-window' | 'quit' | 'toggle-lyric' | 'unlock-lyric'
@@ -332,6 +355,94 @@ function writePersistentStore(store: Record<string, string>) {
   } catch {
     // Persistence failures should not block the renderer.
   }
+}
+
+// ===== v1.5.3：Linux 托盘样式（unified 自绘弹窗 / native 原生菜单）=====
+
+function normalizeTrayStyle(style: unknown): TrayStyle {
+  return style === 'native' ? 'native' : 'unified'
+}
+
+function trayStyleFile() {
+  return path.join(app.getPath('userData'), 'tray-style.json')
+}
+
+/** 读取持久化的托盘样式（与 Rust 版 data_dir/tray-style.json 同格式：{"style":"unified"|"native"}），缺省 unified */
+function readTrayStyle(): TrayStyle {
+  try {
+    const file = trayStyleFile()
+    if (!fs.existsSync(file)) return 'unified'
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const raw = typeof parsed === 'string' ? parsed : parsed?.style
+    return normalizeTrayStyle(raw)
+  } catch {
+    return 'unified'
+  }
+}
+
+function writeTrayStyle(style: TrayStyle) {
+  try {
+    const file = trayStyleFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ style }))
+  } catch {
+    /* 落盘失败不影响当前会话 */
+  }
+}
+
+/** Linux 原生菜单（7 项，文案与 Rust 版保持一致） */
+function buildLinuxTrayMenu(): Menu {
+  return Menu.buildFromTemplate([
+    { label: '显示主窗口', click: () => showMainWindow() },
+    { label: '播放 / 暂停', click: () => sendTrayCommand('toggle-play') },
+    { label: '上一首', click: () => sendTrayCommand('prev') },
+    { label: '下一首', click: () => sendTrayCommand('next') },
+    { type: 'separator' },
+    { label: '显示 / 隐藏桌面歌词', click: () => sendTrayCommand('toggle-lyric') },
+    { label: '解锁桌面歌词', click: () => sendTrayCommand('unlock-lyric') },
+    { type: 'separator' },
+    { label: '退出', click: () => sendTrayCommand('quit') },
+  ])
+}
+
+/**
+ * Linux SNI 点击：Electron 36 实测 Activate（GNOME 双击）与 SecondaryActivate（中键）都映射为 click，
+ * ContextMenu（右键）不产生事件。
+ * - unified：打开/关闭自绘托盘弹窗；
+ * - native：单击由系统菜单接管，双击（Activate）显示主窗口。
+ */
+function onLinuxTrayClick() {
+  if (trayStyle === 'native') {
+    showMainWindow()
+    trayWindow?.hide()
+    return
+  }
+  toggleTrayWindow()
+}
+
+/** 切换 Linux 托盘样式：重建 Tray 让 SNI/DBusMenu 彻底刷新（运行中改菜单在 GNOME 上可能残留旧菜单项） */
+function applyTrayStyle(style: unknown): TrayStyle {
+  const next = normalizeTrayStyle(style)
+  if (next === trayStyle) return trayStyle
+  trayStyle = next
+  writeTrayStyle(next)
+  if (process.platform === 'linux' && tray) {
+    recreateTray()
+    if (next === 'native') trayWindow?.hide()
+  }
+  return trayStyle
+}
+
+function recreateTray() {
+  if (tray) {
+    try {
+      tray.destroy()
+    } catch {
+      /* ignore */
+    }
+    tray = null
+  }
+  createTray()
 }
 
 function showMainWindow() {
@@ -637,6 +748,16 @@ function showTrayWindowAt(x: number, y: number) {
   }, 20)
 }
 
+/** 托盘图标锚点：Linux（SNI/AppIndicator）上 tray.getBounds() 恒为 {0,0,0,0}，退回到鼠标位置（即点击的托盘图标处） */
+function trayAnchor(): { x: number; y: number; width: number; height: number } {
+  const bounds = tray?.getBounds()
+  if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
+    const cursor = screen.getCursorScreenPoint()
+    return { x: cursor.x, y: cursor.y, width: 0, height: 0 }
+  }
+  return bounds
+}
+
 function toggleTrayWindow() {
   if (isHarmonyOS) return
   if (!tray) return
@@ -645,18 +766,29 @@ function toggleTrayWindow() {
   if (win.isVisible()) {
     win.setOpacity(0)
     win.hide()
-
+    return
   }
-
-  const bounds = tray.getBounds()
-  const { workArea } = screen.getDisplayNearestPoint({ x: bounds.x, y: bounds.y })
+  const anchor = trayAnchor()
+  const anchorCenter = {
+    x: Math.round(anchor.x + anchor.width / 2),
+    y: Math.round(anchor.y + anchor.height / 2),
+  }
+  const { workArea } = screen.getDisplayNearestPoint(anchorCenter)
   const width = 330
   const height = 342
-  const x = Math.round(Math.min(Math.max(bounds.x + bounds.width / 2 - width / 2, workArea.x + 8), workArea.x + workArea.width - width - 8))
-  const aboveY = bounds.y - height - 10
-  const belowY = bounds.y + bounds.height + 10
-  const y = aboveY >= workArea.y ? aboveY : Math.min(belowY, workArea.y + workArea.height - height - 8)
-
+  const gap = 10
+  const margin = 8
+  const x = Math.round(
+    Math.min(
+      Math.max(anchorCenter.x - width / 2, workArea.x + margin),
+      workArea.x + workArea.width - width - margin,
+    ),
+  )
+  const aboveY = anchor.y - height - gap
+  const belowY = anchor.y + anchor.height + gap
+  const y = aboveY >= workArea.y
+    ? aboveY
+    : Math.min(belowY, workArea.y + workArea.height - height - margin)
   showTrayWindowAt(x, Math.round(y))
 }
 
@@ -665,23 +797,22 @@ function createTray() {
   tray = new Tray(createTrayIcon())
   tray.setToolTip('BiliMusic')
   /*
-   * v1.5.2：Linux 托盘走 AppIndicator / StatusNotifierItem。
-   * 它必须调用 setContextMenu 才会显示图标，且 click / right-click 事件不会被触发——
-   * 所以 Linux 上只用原生菜单，不注册 click 监听、也不创建自绘托盘弹窗。
+   * v1.5.3：Linux 托盘支持两种样式（持久化在 userData/tray-style.json，默认 unified）：
+   * - unified：挂空菜单（GNOME appindicator 的 menu.numMenuItems 为 0 → 单击无动作），
+   *   双击（SNI Activate）与中键（SNI SecondaryActivate）在 Electron 都映射为 click → 打开自绘托盘弹窗；
+   *   右键由 GNOME 弹空菜单。
+   * - native：挂 7 项原生菜单（单击托盘图标弹出系统菜单），双击显示主窗口。
    * 菜单文案与 Rust 版（src-tauri/src/lib.rs）保持一致。
    */
   if (process.platform === 'linux') {
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: '显示主窗口', click: () => showMainWindow() },
-      { label: '播放 / 暂停', click: () => sendTrayCommand('toggle-play') },
-      { label: '上一首', click: () => sendTrayCommand('prev') },
-      { label: '下一首', click: () => sendTrayCommand('next') },
-      { type: 'separator' },
-      { label: '显示 / 隐藏桌面歌词', click: () => sendTrayCommand('toggle-lyric') },
-      { label: '解锁桌面歌词', click: () => sendTrayCommand('unlock-lyric') },
-      { type: 'separator' },
-      { label: '退出', click: () => sendTrayCommand('quit') },
-    ]))
+    trayStyle = readTrayStyle()
+    tray.on('click', onLinuxTrayClick)
+    if (trayStyle === 'native') {
+      tray.setContextMenu(buildLinuxTrayMenu())
+    } else {
+      tray.setContextMenu(Menu.buildFromTemplate([]))
+      if (!isHarmonyOS) createTrayWindow()
+    }
     return
   }
   tray.on('click', showMainWindow)
@@ -728,6 +859,40 @@ function sendTrayCommand(command: TrayCommand) {
     return
   }
   mainWindow?.webContents.send('tray:player-command', command)
+}
+
+/**
+ * v1.5.3：统一退出请求入口。
+ * - GNOME dock 右键「退出」实测发送 WM_DELETE_WINDOW（触发窗口 close，而非 SIGTERM）；
+ * - SIGTERM / SIGINT（kill、终端 Ctrl+C、系统关机）也走这里。
+ * 设置 isQuitting 让主窗口 close 不再拦截为隐藏，并调用 app.quit() 走 before-quit / will-quit 清理；
+ * 1.5s 后仍未退出则 app.exit(0) 兜底。
+ */
+function requestQuit(reason: string) {
+  if (isQuitting) return
+  isQuitting = true
+  console.log('[quit] 收到退出请求：' + reason)
+  try {
+    app.quit()
+  } catch {
+    app.exit(0)
+    return
+  }
+  setTimeout(() => {
+    try {
+      app.exit(0)
+    } catch {
+      /* ignore */
+    }
+  }, 1500)
+}
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  try {
+    process.on(signal, () => requestQuit(signal))
+  } catch {
+    /* 平台不支持该信号 */
+  }
 }
 
 function createWindow() {
@@ -783,6 +948,16 @@ function createWindow() {
 
   mainWindow.on('close', (event) => {
     if (isQuitting) return
+    /*
+     * v1.5.3：Linux 无边框窗口没有系统标题栏关闭按钮——应用内关闭按钮走 window:close IPC → hideToTray，
+     * 不会触发这里的 close 事件。这里的 close 来自窗口管理器（GNOME dock 右键「退出」/ Alt+F4 等），
+     * 实测 GNOME dock「退出」发送 WM_DELETE_WINDOW；此前只 preventDefault + 隐藏会让进程一直留在后台，
+     * 因此 Linux 上按退出处理；Windows/macOS 保留关闭到托盘。
+     */
+    if (process.platform === 'linux') {
+      requestQuit('window-close')
+      return
+    }
     event.preventDefault()
     hideToTray()
   })
@@ -876,6 +1051,8 @@ ipcMain.on('tray:player-state', (_event, state: TrayPlayerState) => {
 })
 ipcMain.on('tray:command', (_event, command: TrayCommand) => sendTrayCommand(command))
 ipcMain.handle('tray:get-state', () => trayPlayerState)
+ipcMain.handle('tray:set-style', (_event, style: unknown) => ({ ok: true, style: applyTrayStyle(style) }))
+ipcMain.handle('tray:get-style', () => trayStyle)
 ipcMain.handle('persistent-storage:get', (_event, key: string) => {
   if (typeof key !== 'string') {
     return null
@@ -893,6 +1070,56 @@ ipcMain.handle('persistent-storage:remove', (_event, key: string) => {
   const store = readPersistentStore()
   delete store[key]
   writePersistentStore(store)
+})
+/*
+ * v1.5.3：恢复初始设置（配合渲染层重置 localStorage）。
+ * 只删除配置类文件与 B 站登录 cookie；不动 Local Storage（渲染层自己清）、下载目录、音乐文件与 OTA/ffmpeg 运行时。
+ */
+const RESET_DATA_FILES = [
+  'ai.json',
+  'ai-learned.json',
+  'webdav.json',
+  'workbuddy.json',
+  'trae.json',
+  'user-profile.md',
+  'media-keys-preference.json',
+  'tray-style.json',
+  'rust-update-prompt.json',
+  'renderer-persistent-store.json',
+  'local-music-dirs.json',
+]
+
+ipcMain.handle('app:reset-data', async () => {
+  const userData = app.getPath('userData')
+  let removed = 0
+  for (const name of RESET_DATA_FILES) {
+    const file = path.join(userData, name)
+    try {
+      if (!fs.existsSync(file)) continue
+      fs.rmSync(file, { force: true })
+      removed += 1
+    } catch (err) {
+      console.warn('[reset-data] 删除配置失败:', name, err instanceof Error ? err.message : String(err))
+    }
+  }
+  // 主进程内存中的持久化设置镜像同步清空（避免旧值被后续写入带回）
+  writePersistentStore({})
+  let cookiesCleared = false
+  try {
+    await session.defaultSession.clearStorageData({ storages: ['cookies'] })
+    cookiesCleared = true
+  } catch (err) {
+    console.warn('[reset-data] 清理登录 cookie 失败:', err instanceof Error ? err.message : String(err))
+  }
+  // 托盘样式恢复默认（不写回文件，等用户重新选择）
+  trayStyle = 'unified'
+  if (process.platform === 'linux' && tray) recreateTray()
+  return {
+    ok: true,
+    message: cookiesCleared
+      ? `已清除 ${removed} 个配置文件并退出 B 站登录`
+      : `已清除 ${removed} 个配置文件（登录 cookie 清理失败）`,
+  }
 })
 // 用系统默认浏览器打开外部链接（仅放行 http/https，避免任意协议执行）
 ipcMain.handle('shell:open-external', (_event, url: string) => {

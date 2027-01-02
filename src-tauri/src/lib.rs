@@ -19,13 +19,19 @@ mod trae;
 mod workbuddy;
 
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use state::Core;
+
+/// v1.5.3：当前已应用到托盘图标上的样式（仅 Linux 使用；"unified" / "native"）。
+/// 渲染层每次启动都会把持久化的样式同步一次（App.tsx），记录已应用值可避免重复
+/// 卸载/挂载菜单与随之而来的托盘图标刷新（短暂隐藏再显示）。
+#[cfg(target_os = "linux")]
+static APPLIED_TRAY_STYLE: Mutex<Option<&'static str>> = Mutex::new(None);
 
 pub fn show_main(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -42,6 +48,22 @@ pub fn run_mcp_proxy() {
 
 fn emit(app: &tauri::AppHandle, event: &str, payload: serde_json::Value) {
     let _ = app.emit(event, payload);
+}
+
+/// v1.5.3：统一退出入口——标记 quitting、销毁桌面歌词窗、关闭托盘弹窗、清理 MCP 并退出进程。
+///
+/// 托盘菜单「退出」、托盘弹窗「退出应用」、SIGTERM / SIGINT、Linux 窗口管理器关闭请求
+/// （Ubuntu dock 右键「退出」/ Alt+F4 / 注销会话）都走这里，确保进程真正结束而不是只隐藏窗口。
+pub fn request_quit(app: &tauri::AppHandle) {
+    if let Some(core) = app.try_state::<Core>() {
+        core.quitting.store(true, Ordering::Relaxed);
+    }
+    crate::mini::destroy_lyric_window(app);
+    crate::tray_popup::hide_tray_popup(app);
+    if let Some(core) = app.try_state::<Core>() {
+        crate::mcp::cleanup_on_exit(&core);
+    }
+    app.exit(0);
 }
 
 /// v1.5.2：构建托盘原生菜单（8 项，首项「打开托盘面板…」打开自绘托盘弹窗）。
@@ -65,11 +87,20 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>
 /// - `native`：挂上 8 项原生菜单（GNOME 单击托盘图标弹出系统菜单）；
 /// - `unified`：卸载菜单（GNOME 双击托盘图标走 Activate → Click Left、中键走
 ///   secondaryActivate → Click Middle，两者都会打开自绘托盘弹窗）。
+///
+/// v1.5.3：GNOME appindicator 扩展的 dbusMenu.js 在菜单未打开且根节点仍有子项时会把
+/// LayoutUpdated 延后（_onSignal 里置 _flagLayoutUpdateRequired 直接 return），从 native 切到
+/// unified 后扩展仍缓存着旧的 8 项菜单 → 用户点托盘看到的还是原生菜单。因此切换后调用
+/// refresh_tray_menu_state() 让扩展销毁并重建 DBusMenu 客户端，立即拉取最新布局。
 pub fn apply_tray_style(app: &tauri::AppHandle, style: &str) {
     #[cfg(target_os = "linux")]
     {
-        let Some(tray) = app.tray_by_id("main-tray") else { return };
         let style = state::normalize_tray_style(style);
+        // 已是目标样式：不重复 set_menu / 刷新图标（渲染层启动同步会重复调用）
+        if APPLIED_TRAY_STYLE.lock().map(|g| *g == Some(style)).unwrap_or(false) {
+            return;
+        }
+        let Some(tray) = app.tray_by_id("main-tray") else { return };
         if style == "native" {
             match build_tray_menu(app) {
                 Ok(menu) => {
@@ -82,11 +113,35 @@ pub fn apply_tray_style(app: &tauri::AppHandle, style: &str) {
         } else if let Err(e) = tray.set_menu(None::<Menu<tauri::Wry>>) {
             eprintln!("[tray] 卸载原生菜单失败: {}", e);
         }
+        if let Ok(mut g) = APPLIED_TRAY_STYLE.lock() {
+            *g = Some(style);
+        }
+        refresh_tray_menu_state(app);
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (app, style);
     }
+}
+
+/// v1.5.3：让 GNOME 的 appindicator 扩展立刻重建 DBusMenu 客户端。
+///
+/// ubuntu-appindicators 的 dbusMenu.js 只在菜单处于打开态（Client.active=true）或根节点已无子项时
+/// 才响应 LayoutUpdated；从「系统原生菜单」切到「统一弹窗」（卸载菜单）后，扩展会继续缓存旧的
+/// 8 项菜单。把托盘图标状态短暂切到 Passive 再切回 Active：扩展 _updateStatus 里 visible
+/// 由 true→false→true，notify::visible 触发 _updateMenu() 销毁并重建 DBusMenu.Client，
+/// 重新拉取当前（unified 为空 / native 为新的 8 项）布局。
+#[cfg(target_os = "linux")]
+fn refresh_tray_menu_state(app: &tauri::AppHandle) {
+    let Some(tray) = app.tray_by_id("main-tray") else { return };
+    let _ = tray.set_visible(false);
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        if let Some(tray) = app2.tray_by_id("main-tray") {
+            let _ = tray.set_visible(true);
+        }
+    });
 }
 
 pub fn run() {
@@ -149,10 +204,7 @@ pub fn run() {
                         }
                         "show" => show_main(app),
                         "quit" => {
-                            app.state::<Core>().quitting.store(true, Ordering::Relaxed);
-                            crate::mini::destroy_lyric_window(app);
-                            crate::mcp::cleanup_on_exit(&app.state::<Core>());
-                            app.exit(0);
+                            request_quit(app);
                         }
                         "toggle-play" | "prev" | "next" => {
                             emit(app, "tray:player-command", serde_json::json!(id));
@@ -222,6 +274,40 @@ pub fn run() {
                 tray_builder = tray_builder.icon(ic);
             }
             tray_builder.build(app)?;
+            // v1.5.3：记录启动时已应用的托盘样式（启动时 attach_menu 与 tray_style 一致）
+            #[cfg(target_os = "linux")]
+            if let Ok(mut g) = APPLIED_TRAY_STYLE.lock() {
+                *g = Some(state::normalize_tray_style(&tray_style));
+            }
+
+            // v1.5.3：SIGTERM / SIGINT → 完整退出（kill、systemd --user stop、会话注销都会先发 SIGTERM）。
+            // 用 tokio 的 unix signal 监听（tokio 已启用 full features，不新增依赖）。
+            #[cfg(unix)]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    use tokio::signal::unix::{signal, SignalKind};
+                    let mut sigterm = match signal(SignalKind::terminate()) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("[BiliMusic] 注册 SIGTERM 处理失败: {}", e);
+                            return;
+                        }
+                    };
+                    let mut sigint = match signal(SignalKind::interrupt()) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("[BiliMusic] 注册 SIGINT 处理失败: {}", e);
+                            return;
+                        }
+                    };
+                    tokio::select! {
+                        _ = sigterm.recv() => eprintln!("[BiliMusic] 收到 SIGTERM，退出进程"),
+                        _ = sigint.recv() => eprintln!("[BiliMusic] 收到 SIGINT，退出进程"),
+                    }
+                    request_quit(&handle);
+                });
+            }
 
             // 启动时预创建隐藏的托盘弹窗，第一次右键即可秒开
             crate::tray_popup::prewarm(app.handle());
@@ -238,9 +324,22 @@ pub fn run() {
                             .quitting
                             .load(Ordering::Relaxed);
                         if !quitting {
-                            api.prevent_close();
-                            let _ = window.hide();
-                            crate::mini::on_main_window_activity(window.app_handle(), false);
+                            // v1.5.3：Linux 下主窗口无边框 + 自绘标题栏，标题栏关闭按钮走 IPC
+                            // `window:close`（隐藏到托盘，见 commands.rs）；能走到这里的是窗口管理器
+                            // 发来的关闭请求——Ubuntu dock 右键「退出」（ubuntu-dock 的
+                            // closeAllWindows() 对非 skip_taskbar 窗口逐个调 Meta.Window.delete()）、
+                            // Alt+F4、会话注销。全部按「完全退出」处理，避免只隐藏窗口、进程残留。
+                            #[cfg(target_os = "linux")]
+                            {
+                                let _ = api;
+                                request_quit(window.app_handle());
+                            }
+                            #[cfg(not(target_os = "linux"))]
+                            {
+                                api.prevent_close();
+                                let _ = window.hide();
+                                crate::mini::on_main_window_activity(window.app_handle(), false);
+                            }
                         }
                     }
                     WindowEvent::Focused(focused) => {

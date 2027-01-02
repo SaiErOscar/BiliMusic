@@ -157,6 +157,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('tray:player-command', listener)
     return () => ipcRenderer.removeListener('tray:player-command', listener)
   },
+  // v1.5.3：Linux 托盘样式切换（unified 自绘弹窗 / native 原生菜单）
+  tray: {
+    setStyle: (style) => ipcRenderer.invoke('tray:set-style', style),
+    getStyle: () => ipcRenderer.invoke('tray:get-style'),
+  },
   // 迷你窗口（桌面歌词/悬浮窗）状态同步与命令
   updateMiniPlayerState: (state) => ipcRenderer.send('mini:state', state),
   // v1.4.21-pre1：仅进度变化的轻量通道，避免每 250ms 重发整份歌词数组
@@ -191,6 +196,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // v1.3.9 全局放大镜取色器（desktopCapturer 抓屏 → 取色窗 → 回传 hex，取消返回 null）
   openColorPicker: (initialHex) => ipcRenderer.invoke('color-picker:open', initialHex),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
+  // v1.5.3：恢复初始设置（主进程删除配置类文件 + 清 B 站登录 cookie；渲染层另行清理 localStorage）
+  resetAll: () => ipcRenderer.invoke('app:reset-data'),
   checkForUpdate: () => ipcRenderer.invoke('updater:check'),
   // v1.5.1：关闭「已有 Rust 版本」的更新提示（持久化到主进程 userData）
   dismissRustPrompt: () => ipcRenderer.invoke('updater:rust-prompt-dismiss'),

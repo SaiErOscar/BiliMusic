@@ -250,4 +250,9 @@ export const electronPlatform: Platform = {
     if (!m || !m.detect || !m.migrate || !m.dismiss || !m.uninstallElectron) return undefined
     return m
   },
+  /** v1.5.3：恢复初始设置（清理主进程本机数据）；老 preload 或非桌面端缺失即 undefined，调用方只清 localStorage */
+  get resetAll() {
+    const fn = api()?.resetAll
+    return fn ? () => fn() : undefined
+  },
 }

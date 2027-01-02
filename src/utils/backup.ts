@@ -71,6 +71,98 @@ export interface BackupAccount {
   avatar: string
 }
 
+/**
+ * v1.5.3：把备份里各种形态的账号字段统一成 BackupAccount。
+ *
+ * 历史/异形来源包括：
+ * - 旧备份 account 是纯字符串（只记了 uid）；
+ * - 字段大小写/命名不一致（uid / dedeUserId / dede_user_id / DedeUserID / mid，
+ *   sessData / sessdata / SESSDATA，biliJct / bili_jct，ckMd5 / dedeCkMd5 / DedeUserID__ckMd5，
+ *   uname / username / name，face / avatar）；
+ * - payload.cookies 可能是一整串 Cookie 文本（SESSDATA=...; bili_jct=...）。
+ *
+ * 空字符串/纯空白视为缺省；一个可识别字段都没有时返回 null。
+ */
+function pickAccountString(obj: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const v = obj[key]
+    if (typeof v === 'string' && v.trim()) return v.trim()
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) return String(v)
+  }
+  return ''
+}
+
+function parseCookiePairs(text: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const part of text.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx <= 0) continue
+    const k = part.slice(0, idx).trim()
+    const v = part.slice(idx + 1).trim()
+    if (k && v) out[k] = v
+  }
+  return out
+}
+
+export function normalizeBackupAccount(raw: unknown): BackupAccount | null {
+  if (raw == null) return null
+  if (typeof raw === 'string' || typeof raw === 'number') {
+    const text = String(raw).trim()
+    if (!text) return null
+    // 整串 Cookie 文本（SESSDATA=...; bili_jct=...）按字段解析；否则视为旧格式纯 uid
+    if (text.includes('=') && /(^|;\s*)[A-Za-z0-9_]+\s*=/.test(text)) {
+      return normalizeBackupAccount(parseCookiePairs(text))
+    }
+    return { dedeUserId: text, sessdata: '', biliJct: '', ckMd5: '', username: '', avatar: '' }
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  const dedeUserId = pickAccountString(obj, [
+    'dedeUserId', 'dede_user_id', 'dede_userid', 'DedeUserID', 'uid', 'UID', 'mid', 'userId', 'user_id', 'userIdStr',
+  ])
+  const sessdata = pickAccountString(obj, ['sessdata', 'sessData', 'SESSDATA', 'sess_data'])
+  const biliJct = pickAccountString(obj, ['biliJct', 'bili_jct', 'BILI_JCT', 'csrf', 'csrfToken'])
+  const ckMd5 = pickAccountString(obj, [
+    'ckMd5', 'dedeCkMd5', 'DedeUserID__ckMd5', 'dede_ck_md5', 'ck_md5', 'dedeCkMD5',
+  ])
+  const username = pickAccountString(obj, ['username', 'uname', 'name', 'userName', 'user_name', 'nickname'])
+  const avatar = pickAccountString(obj, ['avatar', 'face', 'avatarUrl', 'avatar_url', 'head_url', 'headUrl'])
+  if (!dedeUserId && !sessdata && !biliJct && !ckMd5 && !username && !avatar) return null
+  return { dedeUserId, sessdata, biliJct, ckMd5, username, avatar }
+}
+
+/**
+ * v1.5.3：从整个备份负载里提取账号。
+ *
+ * 兼容账号字段落在 payload 别处（旧格式 payload.user / payload.cookies 等）或
+ * account 只记了 uid、凭证在 cookies 里的情况：逐候选提取后按字段取第一个非空合并。
+ */
+export function extractBackupAccount(payload: unknown): BackupAccount | null {
+  if (!payload || typeof payload !== 'object') return normalizeBackupAccount(payload)
+  const p = payload as Record<string, unknown>
+  const candidates: unknown[] = [
+    p.account, p.cookies, p.cookie, p.user, p.userInfo, p.biliAccount, p.bilibili, p.auth, p,
+  ]
+  let merged: BackupAccount | null = null
+  for (const candidate of candidates) {
+    const acc = normalizeBackupAccount(candidate)
+    if (!acc) continue
+    if (!merged) { merged = { ...acc }; continue }
+    merged.dedeUserId = merged.dedeUserId || acc.dedeUserId
+    merged.sessdata = merged.sessdata || acc.sessdata
+    merged.biliJct = merged.biliJct || acc.biliJct
+    merged.ckMd5 = (merged.ckMd5 || '') || (acc.ckMd5 || '')
+    merged.username = merged.username || acc.username
+    merged.avatar = merged.avatar || acc.avatar
+  }
+  return merged
+}
+
+/** 备份里是否真的带有可恢复的登录凭证（以 SESSDATA 为准，UID 可缺省后补） */
+export function hasBackupCredentials(account: BackupAccount | null | undefined): boolean {
+  return !!normalizeBackupAccount(account)?.sessdata
+}
+
 export interface BackupPayload {
   app: 'biliMusic'
   type: 'backup'
@@ -302,7 +394,8 @@ export function selectionHasSecrets(sel: BackupSelection): boolean {
  */
 export function describeBackupContents(payload: BackupPayload): string[] {
   const items: string[] = []
-  if (payload.account) items.push('B 站账号')
+  // v1.5.3：按规范化后的账号判断（兼容旧格式字符串 uid / 凭证落在 payload.cookies 等）
+  if (extractBackupAccount(payload)) items.push('B 站账号')
   if (payload.playlists?.length) items.push(`歌单 ${payload.playlists.length} 个`)
   if (payload.favorites?.length) items.push(`我喜欢 ${payload.favorites.length} 首`)
   if (payload.recent?.length) items.push(`最近播放 ${payload.recent.length} 首`)
@@ -326,9 +419,14 @@ export async function collectBackup(options?: Partial<BackupSelection>): Promise
       const raw = localStorage.getItem('bilimusic_user')
       if (raw) cachedUser = JSON.parse(raw)
     } catch { /* ignore */ }
-    if (cookies?.isLoggedIn && cookies.dedeUserId) {
+    /*
+     * v1.5.3：只要拿到 SESSDATA 就写入账号，不再要求 isLoggedIn/dedeUserId。
+     * 之前一旦后端没给出 dedeUserId，备份里 account 就是 null，导入侧误报「不含账号」；
+     * UID 缺失时 restoreBackupAccount 会用 SESSDATA 调 nav 接口补全。
+     */
+    if (cookies?.sessdata) {
       account = {
-        dedeUserId: cookies.dedeUserId,
+        dedeUserId: cookies.dedeUserId || '',
         sessdata: cookies.sessdata || '',
         biliJct: cookies.biliJct || '',
         ckMd5: cookies.dedeCkMd5 || '',
@@ -486,7 +584,12 @@ export async function buildBackupFile(payload: BackupPayload, password: string):
 
   const envelope: Envelope = {
     v: FORMAT_VERSION,
-    meta: { formatVersion: payload.formatVersion, exportedAt: payload.exportedAt, hasAccount: !!payload.account },
+    // v1.5.3：hasAccount 与 collectBackup 口径一致——只要带 SESSDATA 就算含账号
+    meta: {
+      formatVersion: payload.formatVersion,
+      exportedAt: payload.exportedAt,
+      hasAccount: hasBackupCredentials(payload.account),
+    },
     salt: bytesToB64(salt),
     iv: bytesToB64(iv),
     iterations: PBKDF2_ITERATIONS,
@@ -675,48 +778,129 @@ export function applyBackup(payload: BackupPayload): ApplyResult {
   }
 }
 
-// ===== 账号恢复（v1.4.3-pre7）=====
-// 把备份里的 B 站登录凭证写回 defaultSession，并主动跑一遍正常登录链路的验证
-// （调 nav 接口，与收藏夹/用户信息同一渲染层 fetch，credentials:include）。只有
-// Cookie 以 SameSite=None 正确写入才能验证通过，因此这一步能真实反映设备间衔接。
+// ===== 账号恢复（v1.4.3-pre7；v1.5.3 支持缺 UID 时用 SESSDATA 查 nav 补全）=====
+// 把备份里的 B 站登录凭证写回 defaultSession，并主动跑一遍正常登录链路的验证。
+// 验证优先走平台代理通道（Electron 主进程 net.fetch / Rust 侧带 Cookie，避免渲染层
+// 跨域与风控 HTML），平台无代理时退回渲染层 getNavInfo（credentials:include）。
 export interface RestoreAccountResult {
   ok: boolean
   loginVerified: boolean
   message?: string
   uname?: string
   face?: string
+  /** 恢复/补全后的账号 UID（缺 UID 时来自 nav 接口的 data.mid） */
+  dedeUserId?: string
+  /** 是否由 nav 接口补全了备份里缺失的 UID */
+  uidResolved?: boolean
+}
+
+interface RestoreNavInfo {
+  isLogin?: boolean
+  mid?: number | string
+  uname?: string
+  face?: string
+}
+
+async function fetchNavForRestore(): Promise<RestoreNavInfo | null> {
+  const fetchJson = platform.biliRequest?.fetchBiliJson
+  if (fetchJson) {
+    try {
+      const nav = (await fetchJson('/x/web-interface/nav')) as RestoreNavInfo | null
+      if (nav && typeof nav === 'object') return nav
+    } catch { /* 代理通道失败时再试渲染层通道 */ }
+  }
+  try {
+    const nav = (await getNavInfo()) as unknown as RestoreNavInfo
+    return nav && typeof nav === 'object' ? nav : null
+  } catch {
+    return null
+  }
+}
+
+function cacheBackupUser(uname: string, face: string): void {
+  try {
+    localStorage.setItem('bilimusic_user', JSON.stringify({ username: uname, avatar: face }))
+  } catch { /* ignore */ }
 }
 
 export async function restoreBackupAccount(account: BackupAccount | null): Promise<RestoreAccountResult> {
-  if (!account || !account.sessdata || !account.dedeUserId) {
-    return { ok: false, loginVerified: false, message: '备份中不含可用的登录凭证' }
+  // v1.5.3：先规范化（兼容旧字段名/纯 uid 字符串），只要求 SESSDATA 存在
+  const acc = normalizeBackupAccount(account)
+  if (!acc || !acc.sessdata) {
+    return { ok: false, loginVerified: false, message: '备份中不含可用的登录凭证（缺少 SESSDATA）' }
   }
   const setCookies = platform.auth?.setCookies
   if (!setCookies) {
     return { ok: false, loginVerified: false, message: '当前环境不支持写入登录凭证' }
   }
+  let uid = acc.dedeUserId
+
+  /*
+   * v1.5.3：备份有 SESSDATA 但没记录 UID 时，先只写 SESSDATA/bili_jct，
+   * 再用 nav 接口的 data.mid 补出 UID，最后补写完整 Cookie（含 DedeUserID）。
+   * 注意：这一步依赖后端放宽 setCookies 校验（Electron/Rust 均已支持仅凭 SESSDATA 写入）；
+   * 老后端会返回失败，此时给出明确提示，而不是误报「备份不含账号」。
+   */
+  if (!uid) {
+    const probe = await setCookies({
+      sessdata: acc.sessdata,
+      biliJct: acc.biliJct,
+      dedeUserId: '',
+      dedeCkMd5: acc.ckMd5 || '',
+    })
+    if (!probe?.success) {
+      return {
+        ok: false,
+        loginVerified: false,
+        message: `备份包含账号但未记录账号 UID，且当前版本不支持仅凭 SESSDATA 写入登录凭证${probe?.message ? `（${probe.message}）` : ''}；请更新到最新版本，或在 B 站重新登录后重新导出备份`,
+      }
+    }
+    const nav = await fetchNavForRestore()
+    const mid = nav?.mid != null ? String(nav.mid) : ''
+    if (!nav?.isLogin || !mid) {
+      return {
+        ok: true,
+        loginVerified: false,
+        message: '已用备份的 SESSDATA 写入凭证，但未能从 B 站取得账号 UID（Cookie 可能已失效或网络异常），请重新登录后再试',
+      }
+    }
+    uid = mid
+    const res = await setCookies({
+      sessdata: acc.sessdata,
+      biliJct: acc.biliJct,
+      dedeUserId: uid,
+      dedeCkMd5: acc.ckMd5 || '',
+    })
+    if (!res?.success) {
+      return { ok: false, loginVerified: false, message: res?.message || '补全账号 UID 后写入登录凭证失败' }
+    }
+    const uname = nav.uname || acc.username
+    const face = nav.face || acc.avatar
+    cacheBackupUser(uname, face)
+    return { ok: true, loginVerified: true, uname, face, dedeUserId: uid, uidResolved: true }
+  }
+
   const res = await setCookies({
-    sessdata: account.sessdata,
-    biliJct: account.biliJct,
-    dedeUserId: account.dedeUserId,
-    dedeCkMd5: account.ckMd5 || '',
+    sessdata: acc.sessdata,
+    biliJct: acc.biliJct,
+    dedeUserId: uid,
+    dedeCkMd5: acc.ckMd5 || '',
   })
   if (!res?.success) {
     return { ok: false, loginVerified: false, message: res?.message || '写入登录凭证失败' }
   }
-  // 写入成功≠登录生效，用 nav 接口实际验证（未登录/失效时 biliFetch 会抛错）
-  try {
-    const nav = await getNavInfo()
-    if (nav?.isLogin) {
-      try {
-        localStorage.setItem('bilimusic_user', JSON.stringify({ username: nav.uname, avatar: nav.face }))
-      } catch { /* ignore */ }
-      return { ok: true, loginVerified: true, uname: nav.uname, face: nav.face }
-    }
-    return { ok: true, loginVerified: false, message: '凭证已写入，但 B 站未确认登录（Cookie 可能已失效，需重新登录）' }
-  } catch {
-    return { ok: true, loginVerified: false, message: '凭证已写入，验证登录态时请求未通过（网络/风控或 Cookie 失效），若异常请重新登录' }
+  // 写入成功≠登录生效，用 nav 接口实际验证
+  const nav = await fetchNavForRestore()
+  if (nav?.isLogin) {
+    const uname = nav.uname || acc.username
+    const face = nav.face || acc.avatar
+    cacheBackupUser(uname, face)
+    return { ok: true, loginVerified: true, uname, face, dedeUserId: uid }
   }
+  if (nav) {
+    return { ok: true, loginVerified: false, message: '凭证已写入，但 B 站未确认登录（Cookie 可能已失效，需重新登录）' }
+  }
+  return { ok: true, loginVerified: false, message: '凭证已写入，验证登录态时请求未通过（网络/风控或 Cookie 失效），若异常请重新登录' }
 }
 
 // mergeItems 已决定存留哪些歌单 id；这里对这些存留歌单把本地与备份的同 id 曲项目录做并集合并

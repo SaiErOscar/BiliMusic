@@ -12,6 +12,8 @@ const BILI_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (K
 
 // 解析 B站接口响应：校验 HTTP 状态与 content-type，非 JSON（如风控返回 HTML）时抛友好错误，
 // 避免原始 SyntaxError（Unexpected token '<'）暴露到 UI。返回解析后的 data（body.code===0 时的 data 字段）
+// v1.5.3：与 Rust 版 bili_fetch_json 语义对齐——code 缺失/非整数按 -1 处理；message 非字符串回退「未知错误」；
+// code != 0 抛「B站接口错误（code）：message」；缺 data 字段返回 null（而非 undefined）。
 function parseBiliResponse(resp: Response): unknown {
   // 先同步读取文本（net.fetch 的 body 只能读一次）
   return resp.text().then((text) => {
@@ -25,11 +27,13 @@ function parseBiliResponse(resp: Response): unknown {
     } catch {
       throw new Error(`B站接口返回非 JSON 数据，可能触发风控或登录失效，请重新登录后重试`)
     }
-    const body = data as { code?: number; message?: string; data?: unknown }
-    if (body.code !== 0) {
-      throw new Error(`B站接口错误（${body.code}）：${body.message || '未知错误'}`)
+    const body = (data && typeof data === 'object' ? data : {}) as { code?: unknown; message?: unknown; data?: unknown }
+    const code = Number.isInteger(body.code) ? (body.code as number) : -1
+    if (code !== 0) {
+      const message = typeof body.message === 'string' ? body.message : '未知错误'
+      throw new Error(`B站接口错误（${code}）：${message}`)
     }
-    return body.data
+    return body.data === undefined ? null : body.data
   })
 }
 
@@ -665,15 +669,19 @@ export function registerBiliApiHandlers() {
   })
 
   // v1.4.3-pre6 备份导入：把备份里的 B 站登录凭证写回 defaultSession，切换账号免重新登录
-  ipcMain.handle('bili:setCookies', async (_e, payload: { sessdata: string; biliJct: string; dedeUserId: string; dedeCkMd5?: string }) => {
-    if (!payload?.sessdata || !payload?.dedeUserId) {
+  // v1.5.3：只要求 sessdata 非空；DedeUserID / bili_jct / DedeUserID__ckMd5 为空时跳过（不写空串、不覆盖已有值）。
+  // 与 Rust 版 merge_cookie_payload 语义一致：备份缺 DedeUserID 时 renderer 会先只写 SESSDATA，再调 nav 补全 mid。
+  ipcMain.handle('bili:setCookies', async (_e, payload: { sessdata?: string; biliJct?: string; dedeUserId?: string; dedeCkMd5?: string }) => {
+    const field = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+    const sessdata = field(payload?.sessdata)
+    if (!sessdata) {
       return { success: false, message: '备份中的登录凭证不完整' }
     }
     const items: Array<[string, string]> = [
-      ['SESSDATA', payload.sessdata],
-      ['bili_jct', payload.biliJct || ''],
-      ['DedeUserID', payload.dedeUserId],
-      ['DedeUserID__ckMd5', payload.dedeCkMd5 || ''],
+      ['SESSDATA', sessdata],
+      ['bili_jct', field(payload?.biliJct)],
+      ['DedeUserID', field(payload?.dedeUserId)],
+      ['DedeUserID__ckMd5', field(payload?.dedeCkMd5)],
     ]
     for (const [name, value] of items) {
       if (!value) continue
@@ -732,12 +740,18 @@ export function registerBiliApiHandlers() {
 
   // 通用 B站 JSON GET（主进程 net.fetch，自动带 Cookie + Referer + UA）
   // 解决渲染层 fetch 跨域/风控导致返回 HTML（如 HTTP 412 验证页）而无法解析 JSON 的问题
+  // v1.5.3：实测 net.fetch 默认就会带 defaultSession 的 Cookie（本地服务收到 SESSDATA / bili_jct）；
+  // 显式写 credentials: 'include' 保证行为不随 Electron 默认值变化。参数里的 null/undefined 跳过（与 Rust 一致）。
   ipcMain.handle('bili:fetchBiliJson', async (_e, path: string, params?: Record<string, string | number | boolean>) => {
     const url = new URL(`${BILI_API}${path}`)
     if (params) {
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)))
+      Object.entries(params).forEach(([k, v]) => {
+        if (v === null || v === undefined) return
+        url.searchParams.set(k, String(v))
+      })
     }
     const resp = await net.fetch(url.toString(), {
+      credentials: 'include',
       headers: {
         Referer: 'https://www.bilibili.com',
         'User-Agent': BILI_UA,

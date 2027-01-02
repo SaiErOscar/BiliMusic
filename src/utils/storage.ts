@@ -1,5 +1,5 @@
 import type { AppSettings, DownloadRecord, EqualizerSettings, Playlist, Tombstone, Track } from '@/types'
-import { readStoredItemSync, writeStoredItem } from '@/utils/persistentStorage'
+import { readStoredItemSync, removeStoredItem, writeStoredItem } from '@/utils/persistentStorage'
 import { safeSetItem } from '@/utils/safeStorage'
 
 const RECENT_KEY = 'bilimusic_recent'
@@ -737,4 +737,57 @@ export function removeTracksFromPlaylist(playlistId: string, trackIds: string[])
   })
   if (updatedPlaylist) savePlaylists(updated)
   return updatedPlaylist
+}
+
+// ===== v1.5.3 恢复初始设置：清空本应用全部本地数据 =====
+const APP_STORAGE_PREFIX = 'bilimusic_'
+const APP_STORAGE_EXACT_KEYS = ['theme-mode']
+
+/** 鸿蒙持久化存储里需要一并删除的键（与 writeStoredItem 的调用方保持一致） */
+export const APP_PERSISTENT_KEYS = [
+  SETTINGS_KEY,
+  'theme-mode',
+  LOCAL_TRACKS_KEY,
+  LOCAL_DIRS_KEY,
+  'bilimusic_webdav_config',
+]
+
+/** 是否是本应用的 localStorage 键（bilimusic_ 前缀覆盖歌单/收藏/设置/AI 日志等全部键，theme-mode 单列） */
+export function isAppStorageKey(key: string): boolean {
+  if (!key) return false
+  if (key.startsWith(APP_STORAGE_PREFIX)) return true
+  return APP_STORAGE_EXACT_KEYS.includes(key)
+}
+
+/**
+ * 枚举并删除 localStorage 里所有本应用键，返回被删的键名。
+ *
+ * 不用 localStorage 的 clear()：同源下可能还有别的东西（OTA/调试/迁移工具写入），
+ * 只删自己认识的前缀与精确键更安全，也不会误伤其它数据。
+ */
+export function clearAllAppLocalStorage(): string[] {
+  const removed: string[] = []
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && isAppStorageKey(key)) keys.push(key)
+    }
+    for (const key of keys) {
+      try {
+        localStorage.removeItem(key)
+        removed.push(key)
+      } catch { /* 单个键删不掉不阻断其它键 */ }
+    }
+  } catch { /* localStorage 不可用时静默 */ }
+  return removed
+}
+
+/** 鸿蒙端把持久化存储里的同名键一并清掉；其它平台为空操作（removeStoredItem 内部探测平台） */
+export async function clearPersistedAppStorage(): Promise<void> {
+  for (const key of APP_PERSISTENT_KEYS) {
+    try {
+      await removeStoredItem(key)
+    } catch { /* ignore */ }
+  }
 }

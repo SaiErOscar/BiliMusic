@@ -41,6 +41,59 @@ async fn dispatch(app: &AppHandle, channel: &str, args: &[Value]) -> Result<Valu
     match channel {
         "app:get-version" => Ok(json!(env!("CARGO_PKG_VERSION"))),
 
+        // v1.5.3：恢复初始设置——清理 data_dir 下的配置 / 凭证 / 本地状态文件。
+        // 保留：migration-state.json（避免重复迁移提示）、WebView 的 localstorage/ 等数据目录
+        // （renderer 已先清 localStorage，重载后由 WebView 写回自己的 SQLite）、
+        // downloads/（用户下载的音频）、ffmpeg/（已下载的 ffmpeg）、update/。
+        "app:reset-data" => {
+            const RESET_FILES: &[&str] = &[
+                "bili-cookies.json",
+                "ai.json",
+                "ai-learned.json",
+                "user-profile.md",
+                "webdav.json",
+                "workbuddy.json",
+                "trae.json",
+                "tray-style.json",
+                "media-keys-preference.json",
+                "mcp-endpoint.json",
+                "local-music-dirs.json",
+                "lyric-window.json",
+                "lyric-window-state.json",
+                "renderer-persistent-store.json",
+            ];
+            // 先停掉正在运行的 MCP 服务（释放端口并移除本实例的端点发现文件）
+            crate::mcp::cleanup_on_exit(&core);
+            let mut removed: Vec<&str> = Vec::new();
+            let mut failed: Vec<String> = Vec::new();
+            for name in RESET_FILES {
+                let path = core.data_dir.join(name);
+                if !path.is_file() {
+                    continue;
+                }
+                match std::fs::remove_file(&path) {
+                    Ok(_) => removed.push(name),
+                    Err(e) => failed.push(format!("{}（{}）", name, e)),
+                }
+            }
+            // 内存里的托盘样式同步回默认 unified（文件已删，下次启动按缺省读回）
+            if let Ok(mut g) = core.tray_style.lock() {
+                *g = "unified".to_string();
+            }
+            crate::apply_tray_style(app, "unified");
+            if failed.is_empty() {
+                Ok(json!({
+                    "ok": true,
+                    "message": format!("已清除本机配置数据（{} 个文件）", removed.len())
+                }))
+            } else {
+                Ok(json!({
+                    "ok": false,
+                    "message": format!("部分本机数据清理失败：{}", failed.join("、"))
+                }))
+            }
+        }
+
         // ===== 窗口 =====
         "window:minimize" => {
             if let Some(w) = app.get_webview_window("main") {
@@ -189,16 +242,10 @@ async fn dispatch(app: &AppHandle, channel: &str, args: &[Value]) -> Result<Valu
         }
         "bili:setCookies" => {
             let p = args.first().cloned().unwrap_or(Value::Null);
-            let sess = p.get("sessdata").and_then(|v| v.as_str()).unwrap_or("");
-            let uid = p.get("dedeUserId").and_then(|v| v.as_str()).unwrap_or("");
-            if sess.is_empty() || uid.is_empty() {
-                return Ok(json!({ "success": false, "message": "备份中的登录凭证不完整" }));
-            }
             let mut c = core.read_cookies();
-            c.insert("SESSDATA".into(), sess.to_string());
-            c.insert("bili_jct".into(), p.get("biliJct").and_then(|v| v.as_str()).unwrap_or("").to_string());
-            c.insert("DedeUserID".into(), uid.to_string());
-            c.insert("DedeUserID__ckMd5".into(), p.get("dedeCkMd5").and_then(|v| v.as_str()).unwrap_or("").to_string());
+            if let Err(msg) = merge_cookie_payload(&mut c, &p) {
+                return Ok(json!({ "success": false, "message": msg }));
+            }
             core.write_cookies(&c);
             Ok(json!({ "success": true }))
         }
@@ -602,6 +649,80 @@ fn parse_set_cookie(c: &str) -> Option<(String, String)> {
         None
     } else {
         Some((name, value))
+    }
+}
+
+/// v1.5.3：把备份里的 B 站登录凭证写入 Cookie jar。
+///
+/// 只要求 sessdata 非空；DedeUserID / bili_jct / DedeUserID__ckMd5 为空时跳过——
+/// 不写空串、不覆盖 jar 里已有值。备份缺 DedeUserID 时 renderer 会先只写 SESSDATA，
+/// 再通过 nav 接口补全 mid，所以这里不能因为缺 uid 就整包拒绝。
+fn merge_cookie_payload(jar: &mut std::collections::HashMap<String, String>, p: &Value) -> Result<(), String> {
+    let field = |k: &str| p.get(k).and_then(|v| v.as_str()).map(|s| s.trim()).unwrap_or("");
+    let sess = field("sessdata");
+    if sess.is_empty() {
+        return Err("备份中的登录凭证不完整".to_string());
+    }
+    jar.insert("SESSDATA".to_string(), sess.to_string());
+    for (key, name) in [
+        ("biliJct", "bili_jct"),
+        ("dedeUserId", "DedeUserID"),
+        ("dedeCkMd5", "DedeUserID__ckMd5"),
+    ] {
+        let v = field(key);
+        if !v.is_empty() {
+            jar.insert(name.to_string(), v.to_string());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod cookie_payload_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn sessdata_only_is_accepted_and_empty_fields_are_skipped() {
+        let mut jar = HashMap::new();
+        let p = json!({ "sessdata": "abc123", "biliJct": "", "dedeUserId": "", "dedeCkMd5": "" });
+        assert!(merge_cookie_payload(&mut jar, &p).is_ok());
+        assert_eq!(jar.get("SESSDATA").map(|s| s.as_str()), Some("abc123"));
+        assert!(!jar.contains_key("DedeUserID"));
+        assert!(!jar.contains_key("bili_jct"));
+        assert!(!jar.contains_key("DedeUserID__ckMd5"));
+    }
+
+    #[test]
+    fn empty_sessdata_keeps_failure_message_and_leaves_jar_untouched() {
+        let mut jar = HashMap::new();
+        jar.insert("SESSDATA".to_string(), "old".to_string());
+        let p = json!({ "sessdata": "", "dedeUserId": "42" });
+        let err = merge_cookie_payload(&mut jar, &p).unwrap_err();
+        assert_eq!(err, "备份中的登录凭证不完整");
+        assert_eq!(jar.get("SESSDATA").map(|s| s.as_str()), Some("old"));
+        assert!(!jar.contains_key("DedeUserID"));
+    }
+
+    #[test]
+    fn full_payload_writes_all_fields() {
+        let mut jar = HashMap::new();
+        let p = json!({ "sessdata": "s", "biliJct": "j", "dedeUserId": "100", "dedeCkMd5": "m" });
+        assert!(merge_cookie_payload(&mut jar, &p).is_ok());
+        assert_eq!(jar.get("SESSDATA").map(|s| s.as_str()), Some("s"));
+        assert_eq!(jar.get("bili_jct").map(|s| s.as_str()), Some("j"));
+        assert_eq!(jar.get("DedeUserID").map(|s| s.as_str()), Some("100"));
+        assert_eq!(jar.get("DedeUserID__ckMd5").map(|s| s.as_str()), Some("m"));
+    }
+
+    #[test]
+    fn empty_uid_does_not_overwrite_existing_dedeuserid() {
+        let mut jar = HashMap::new();
+        jar.insert("DedeUserID".to_string(), "777".to_string());
+        let p = json!({ "sessdata": "new", "dedeUserId": "" });
+        assert!(merge_cookie_payload(&mut jar, &p).is_ok());
+        assert_eq!(jar.get("SESSDATA").map(|s| s.as_str()), Some("new"));
+        assert_eq!(jar.get("DedeUserID").map(|s| s.as_str()), Some("777"));
     }
 }
 

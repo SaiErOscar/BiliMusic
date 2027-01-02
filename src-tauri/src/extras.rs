@@ -27,6 +27,9 @@ const PROFILE_MAX_BYTES: usize = 8 * 1024;
 const LEARNED_SECTION: &str = "## AI 记录（自动生成，勿手改）";
 const SYNC_DIR: &str = "bilimusic";
 const AUTOSTART_TASK_NAME: &str = "BiliMusic";
+/// v1.5.3：Linux XDG autostart 的 .desktop 文件名（$XDG_CONFIG_HOME/autostart/bilimusic.desktop）
+#[cfg(target_os = "linux")]
+const AUTOSTART_DESKTOP_FILE: &str = "bilimusic.desktop";
 
 /// 用户画像首次创建时的注释头（与 electron/profile.ts 的 PROFILE_HEADER 逐字一致）
 const PROFILE_HEADER: &str = "# 用户画像\n\n<!--\n  这份文件用于让 AI 更懂你的口味，内容会随每次 AI 请求发送给你所配置的 AI 服务商。\n  只存本地，不上传开发者。\n\n  写什么都行：喜欢的曲风、常听的场景、不想听到的类型、讨厌的编曲……\n  例：喜欢安静的女声和钢琴；写代码时不想听人声；讨厌过于吵闹的电子乐。\n-->\n\n";
@@ -1365,6 +1368,7 @@ async fn playlist_import_m3u(app: &AppHandle) -> Value {
 // 6. 开机自启（electron/autostart.ts：Windows 任务计划 COM，经 PowerShell -EncodedCommand）
 // ============================================================================
 
+#[cfg(not(target_os = "linux"))]
 #[derive(Debug, Clone)]
 struct WinTaskResult {
     ok: bool,
@@ -1436,6 +1440,7 @@ try {
 exit 0"#;
 
 /// 解析脚本输出的 ASCII 协议行：`RESULT=OK|ERR;ENABLED=0|1;CODE=<错误码>`
+#[cfg(not(target_os = "linux"))]
 fn parse_win_task_result(stdout: &str, killed: bool) -> WinTaskResult {
     let no_result = |killed: bool| WinTaskResult {
         ok: false,
@@ -1477,6 +1482,7 @@ fn parse_win_task_result(stdout: &str, killed: bool) -> WinTaskResult {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn describe_win_task_error(code: Option<&str>) -> String {
     match code {
         Some("TIMEOUT") => "任务计划服务响应超时，请稍后重试".to_string(),
@@ -1564,7 +1570,7 @@ fn run_win_task(action: &str, extra_env: &[(&str, String)]) -> WinTaskResult {
     parse_win_task_result(&stdout, killed)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn run_win_task(_action: &str, _extra_env: &[(&str, String)]) -> WinTaskResult {
     WinTaskResult {
         ok: false,
@@ -1573,6 +1579,7 @@ fn run_win_task(_action: &str, _extra_env: &[(&str, String)]) -> WinTaskResult {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 struct AutoStartTarget {
     exe: String,
     args: String,
@@ -1580,6 +1587,7 @@ struct AutoStartTarget {
 }
 
 /// 计划任务要执行的目标：当前运行的可执行文件（打包环境即 BiliMusic.exe）
+#[cfg(not(target_os = "linux"))]
 fn build_autostart_target() -> AutoStartTarget {
     let exe_path = std::env::current_exe().unwrap_or_default();
     let exe = exe_path.to_string_lossy().to_string();
@@ -1594,11 +1602,13 @@ fn build_autostart_target() -> AutoStartTarget {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn is_autostart_enabled() -> bool {
     let r = run_win_task("get", &[]);
     r.ok && r.enabled
 }
 
+#[cfg(not(target_os = "linux"))]
 fn autostart_set_sync(enabled: bool) -> Value {
     if !enabled {
         let r = run_win_task("disable", &[]);
@@ -1632,6 +1642,165 @@ fn autostart_set_sync(enabled: bool) -> Value {
     })
 }
 
+// ============================================================================
+// v1.5.3：Linux 开机自启（XDG autostart：~/.config/autostart/bilimusic.desktop）
+// ============================================================================
+//
+// 遵循 XDG Desktop Entry 规范的桌面会话（GNOME / KDE / XFCE 等）在登录时读取
+// $XDG_CONFIG_HOME/autostart（缺省 ~/.config/autostart）下的 .desktop 文件并启动 Exec。
+// - 开启：写入 bilimusic.desktop，Exec 指向当前可执行文件，Hidden=false /
+//   NoDisplay=false / X-GNOME-Autostart-enabled=true；
+// - 关闭：直接删除该文件（不写 Hidden=true，避免残留文件与「未启用」二义）；
+// - 读取：文件存在且 [Desktop Entry] 段里 Hidden 非 true、X-GNOME-Autostart-enabled 非 false。
+
+/// XDG autostart 目录：$XDG_CONFIG_HOME/autostart（为空时回落 ~/.config/autostart）。
+#[cfg(target_os = "linux")]
+fn linux_autostart_dir() -> Option<PathBuf> {
+    if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
+        let p = PathBuf::from(x);
+        if !p.as_os_str().is_empty() {
+            return Some(p.join("autostart"));
+        }
+    }
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("autostart"))
+}
+
+/// Desktop Entry 的 Exec 参数转义：含空白或保留字符时用双引号包裹，
+/// 引号内转义 `"` / ``` / `$` / `\`；`%` 一律写成 `%%`（否则会被当作字段码展开）。
+#[cfg(target_os = "linux")]
+fn linux_desktop_exec_arg(path: &str) -> String {
+    let escaped = path.replace('%', "%%");
+    let needs_quote = escaped.chars().any(|c| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '\\' | '>' | '<' | '~' | '|' | '&' | ';' | '$' | '*' | '?' | '#' | '(' | ')' | '`'
+            )
+    });
+    if !needs_quote {
+        return escaped;
+    }
+    let mut out = String::with_capacity(escaped.len() + 2);
+    out.push('"');
+    for ch in escaped.chars() {
+        if matches!(ch, '"' | '`' | '$' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('"');
+    out
+}
+
+/// 生成 bilimusic.desktop 内容（Exec 指向当前可执行文件）。
+#[cfg(target_os = "linux")]
+fn linux_autostart_entry(exe: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName=BiliMusic\nComment=BiliMusic - 基于 Bilibili 的桌面音乐播放器\nExec={}\nTerminal=false\nHidden=false\nNoDisplay=false\nX-GNOME-Autostart-enabled=true\n",
+        linux_desktop_exec_arg(exe)
+    )
+}
+
+/// 解析 .desktop 是否处于启用状态：只认 `[Desktop Entry]` 段；
+/// `Hidden=true` 或 `X-GNOME-Autostart-enabled=false` 视为禁用。
+#[cfg(target_os = "linux")]
+fn linux_desktop_is_enabled(raw: &str) -> bool {
+    let mut in_entry = false;
+    let mut saw_entry = false;
+    let mut hidden = false;
+    let mut enabled = true;
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_entry = line.eq_ignore_ascii_case("[Desktop Entry]");
+            if in_entry {
+                saw_entry = true;
+            }
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        if k.eq_ignore_ascii_case("Hidden") {
+            hidden = v.eq_ignore_ascii_case("true");
+        } else if k.eq_ignore_ascii_case("X-GNOME-Autostart-enabled") {
+            enabled = !v.eq_ignore_ascii_case("false");
+        }
+    }
+    // 没有 [Desktop Entry] 段（空文件 / 损坏文件）不算启用
+    saw_entry && !hidden && enabled
+}
+
+/// 在指定 autostart 目录写入 bilimusic.desktop（先写临时文件再原子替换）。
+#[cfg(target_os = "linux")]
+fn linux_autostart_write(dir: &Path, exe: &str) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("创建自启目录失败：{}", e))?;
+    let target = dir.join(AUTOSTART_DESKTOP_FILE);
+    let tmp = dir.join(format!("{}.tmp", AUTOSTART_DESKTOP_FILE));
+    std::fs::write(&tmp, linux_autostart_entry(exe)).map_err(|e| format!("写入自启文件失败：{}", e))?;
+    std::fs::rename(&tmp, &target).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("写入自启文件失败：{}", e)
+    })
+}
+
+/// 在指定 autostart 目录删除 bilimusic.desktop（文件不存在视为成功，幂等）。
+#[cfg(target_os = "linux")]
+fn linux_autostart_remove(dir: &Path) -> Result<(), String> {
+    let target = dir.join(AUTOSTART_DESKTOP_FILE);
+    if !target.is_file() {
+        return Ok(());
+    }
+    std::fs::remove_file(&target).map_err(|e| format!("删除自启文件失败：{}", e))
+}
+
+#[cfg(target_os = "linux")]
+fn is_autostart_enabled() -> bool {
+    let Some(dir) = linux_autostart_dir() else { return false };
+    match std::fs::read_to_string(dir.join(AUTOSTART_DESKTOP_FILE)) {
+        Ok(raw) => linux_desktop_is_enabled(&raw),
+        Err(_) => false,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn autostart_set_sync(enabled: bool) -> Value {
+    let Some(dir) = linux_autostart_dir() else {
+        return json!({
+            "ok": false,
+            "enabled": false,
+            "error": "无法确定自启目录（HOME 与 XDG_CONFIG_HOME 均未设置）"
+        });
+    };
+    if !enabled {
+        if let Err(e) = linux_autostart_remove(&dir) {
+            return json!({ "ok": false, "enabled": is_autostart_enabled(), "error": e });
+        }
+        return json!({ "ok": true, "enabled": false });
+    }
+    let exe_path = std::env::current_exe().unwrap_or_default();
+    let exe = exe_path.to_string_lossy().to_string();
+    if exe.is_empty() || !exe_path.is_file() {
+        return json!({
+            "ok": false,
+            "enabled": is_autostart_enabled(),
+            "error": "找不到 BiliMusic 程序路径，无法创建开机自启"
+        });
+    }
+    match linux_autostart_write(&dir, &exe) {
+        Ok(_) => {
+            let now = is_autostart_enabled();
+            json!({ "ok": now, "enabled": now })
+        }
+        Err(e) => json!({ "ok": false, "enabled": is_autostart_enabled(), "error": e }),
+    }
+}
+
 async fn autostart_get() -> Value {
     match tokio::task::spawn_blocking(is_autostart_enabled).await {
         Ok(enabled) => json!({ "enabled": enabled, "taskName": AUTOSTART_TASK_NAME }),
@@ -1644,5 +1813,62 @@ async fn autostart_set(args: &[Value]) -> Value {
     match tokio::task::spawn_blocking(move || autostart_set_sync(enabled)).await {
         Ok(v) => v,
         Err(e) => json!({ "ok": false, "enabled": false, "error": e.to_string() }),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_autostart_tests {
+    use super::*;
+
+    #[test]
+    fn entry_has_required_keys_and_quoted_exec() {
+        let entry = linux_autostart_entry("/opt/Bili Music/bilimusic");
+        assert!(entry.starts_with("[Desktop Entry]\n"));
+        assert!(entry.contains("Type=Application\n"));
+        assert!(entry.contains("Name=BiliMusic\n"));
+        assert!(entry.contains("Comment=BiliMusic"));
+        assert!(entry.contains("Exec=\"/opt/Bili Music/bilimusic\"\n"));
+        assert!(entry.contains("Terminal=false\n"));
+        assert!(entry.contains("Hidden=false\n"));
+        assert!(entry.contains("NoDisplay=false\n"));
+        assert!(entry.contains("X-GNOME-Autostart-enabled=true\n"));
+    }
+
+    #[test]
+    fn exec_arg_escapes_special_chars() {
+        assert_eq!(linux_desktop_exec_arg("/usr/bin/bilimusic"), "/usr/bin/bilimusic");
+        assert_eq!(linux_desktop_exec_arg("/a b/c"), "\"/a b/c\"");
+        assert_eq!(linux_desktop_exec_arg("/a\"b"), "\"/a\\\"b\"");
+        assert_eq!(linux_desktop_exec_arg("/a$b"), "\"/a\\$b\"");
+        assert_eq!(linux_desktop_exec_arg("/a%b"), "/a%%b");
+    }
+
+    #[test]
+    fn enabled_parsing_respects_hidden_and_gnome_key() {
+        let entry = linux_autostart_entry("/usr/bin/bilimusic");
+        assert!(linux_desktop_is_enabled(&entry));
+        assert!(!linux_desktop_is_enabled(&entry.replace("Hidden=false", "Hidden=true")));
+        assert!(!linux_desktop_is_enabled(
+            &entry.replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false")
+        ));
+        assert!(!linux_desktop_is_enabled(""));
+        // 只认 [Desktop Entry] 段：其它段的 Hidden=true 不影响结果
+        let with_other = format!("{}\n[Desktop Action other]\nHidden=true\n", entry);
+        assert!(linux_desktop_is_enabled(&with_other));
+    }
+
+    #[test]
+    fn write_and_remove_roundtrip_in_temp_dir() {
+        let dir = std::env::temp_dir().join(format!("bilimusic-autostart-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        linux_autostart_write(&dir, "/tmp/BiliMusic Test/bilimusic").expect("write");
+        let raw = std::fs::read_to_string(dir.join(AUTOSTART_DESKTOP_FILE)).expect("read");
+        assert!(linux_desktop_is_enabled(&raw));
+        assert!(raw.contains("Exec=\"/tmp/BiliMusic Test/bilimusic\""));
+        linux_autostart_remove(&dir).expect("remove");
+        assert!(!dir.join(AUTOSTART_DESKTOP_FILE).exists());
+        // 再次删除不报错（幂等）
+        linux_autostart_remove(&dir).expect("remove again");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

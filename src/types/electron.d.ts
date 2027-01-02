@@ -598,6 +598,8 @@ declare global {
         dismiss: () => Promise<{ ok: boolean }>
         uninstallElectron: () => Promise<MigrationUninstallResult>
       }
+      /** v1.5.3 恢复初始设置：清理主进程/Rust 侧本机数据（AI 配置、凭证、WebDAV 配置等）；老后端无此字段 */
+      resetAll?: () => Promise<{ ok: boolean; message?: string }>
       /** v1.4.13-pre1 用户画像：外部文件编辑 + 学习记录 */
       userProfile?: {
         read: () => Promise<{ text: string; path: string }>

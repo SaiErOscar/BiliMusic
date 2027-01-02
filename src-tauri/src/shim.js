@@ -169,6 +169,8 @@
     listSystemFonts: function () { return call('system-fonts:list', []); },
     openColorPicker: function (initialHex) { return call('color-picker:open', [initialHex]); },
     getAppVersion: function () { return call('app:get-version', []); },
+    // v1.5.3：恢复初始设置——清理 Rust 侧 data_dir 下的配置 / 凭证文件（renderer 负责清 localStorage）
+    resetAll: function () { return call('app:reset-data', []); },
     checkForUpdate: function () { return call('updater:check', []); },
     quitAndInstall: function () { send('updater:quit-and-install', []); },
     applyRendererUpdate: function () { send('updater:apply-now', []); },

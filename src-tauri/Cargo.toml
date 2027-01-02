@@ -1,6 +1,6 @@
 [package]
 name = "bilimusic"
-version = "1.5.2"
+version = "1.5.3"
 description = "BiliMusic - 基于 Bilibili 的桌面音乐播放器（Rust / Tauri 外壳）"
 authors = ["SaiErOscar"]
 edition = "2021"

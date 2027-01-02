@@ -987,11 +987,8 @@ fn handle_tray_command(app: &AppHandle, cmd: &str) {
             crate::tray_popup::hide_tray_popup(app);
         }
         "quit" => {
-            let core = core_of(app);
-            core.quitting.store(true, Ordering::Relaxed);
-            destroy_lyric_window(app);
-            crate::tray_popup::hide_tray_popup(app);
-            app.exit(0);
+            // v1.5.3：走统一退出入口（标记 quitting、销毁歌词窗、清理 MCP、退出进程）
+            crate::request_quit(app);
         }
         other => {
             // 其余（toggle-play / next / prev / stop …）转发给主窗口执行

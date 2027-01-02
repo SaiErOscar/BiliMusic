@@ -4,7 +4,7 @@
  * 从 Settings.tsx 抽出：CI 在 Windows 上以 CRLF 检出（每行多 1 字节），
  * 原文件在 LF 下刚好 <72KB、CRLF 下 72.45KB 触发体积守卫；抽出本分组留出余量。
  */
-import { Info, RefreshCw, BookOpen, HardDrive, Github, Trash2, Settings as SettingsIcon, Film, Sparkles } from 'lucide-react'
+import { Info, RefreshCw, BookOpen, HardDrive, Github, Trash2, Settings as SettingsIcon, Film, Sparkles, RotateCcw } from 'lucide-react'
 import { SettingsGroup, SettingsRow } from '@/pages/settingsControls'
 
 export interface SettingsAboutSectionProps {
@@ -17,6 +17,8 @@ export interface SettingsAboutSectionProps {
   onRunUpdateAction: () => void
   onShowHelp: () => void
   onShowBackup: () => void
+  /** v1.5.3：打开「恢复初始设置」确认弹窗（所有平台都显示） */
+  onShowReset?: () => void
   onShowAboutProject: () => void
   /** 按需版（managed）才传入：含 ffmpeg 的版本不显示「ffmpeg 管理」入口 */
   onShowFfmpeg?: () => void
@@ -37,6 +39,7 @@ export function SettingsAboutSection({
   onRunUpdateAction,
   onShowHelp,
   onShowBackup,
+  onShowReset,
   onShowAboutProject,
   onShowFfmpeg,
   rustPrompt,
@@ -86,6 +89,12 @@ export function SettingsAboutSection({
           <Trash2 size={14} />
           清除缓存
         </button>
+        {onShowReset && (
+          <button type="button" onClick={onShowReset} style={{ color: '#e53935' }}>
+            <RotateCcw size={14} />
+            恢复初始设置
+          </button>
+        )}
         {cacheMsg && <span className="settings-hint">{cacheMsg}</span>}
         {updateStatus && <span>{updateStatus}</span>}
       </div>

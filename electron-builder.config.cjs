@@ -98,6 +98,18 @@ function buildConfig(modeArg) {
       category: 'AudioVideo',
       maintainer: 'SaiErOscar',
       synopsis: '基于 Bilibili 的桌面音乐播放器',
+      // v1.5.3：可执行文件名 / desktop 文件名固定为 bilimusic（保持历史安装路径 /opt/BiliMusic/bilimusic 与
+      // bilimusic.desktop 不变，Wayland app_id 由 main.ts 的 app.setDesktopName('bilimusic.desktop') 对齐）；
+      // 桌面项显示名与 StartupWMClass 与 Rust 版区分开：Rust 版实测 WM_CLASS = ("bilimusic", "bilimusic")，
+      // Electron 版 main.ts 用 app.setName('BiliMusic Electron') 得到 WM_CLASS class = "BiliMusic Electron"，
+      // 两边 StartupWMClass 不再相同，GNOME 就不会把 Electron 窗口认成 BiliMusic (Rust)。
+      executableName: 'bilimusic',
+      desktop: {
+        entry: {
+          Name: 'BiliMusic (Electron)',
+          StartupWMClass: 'BiliMusic Electron',
+        },
+      },
       artifactName: '${productName}-${version}-${arch}' + suffix + '.${ext}',
     },
     asarUnpack: [

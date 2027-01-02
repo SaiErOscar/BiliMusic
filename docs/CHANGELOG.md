@@ -5,6 +5,39 @@
 
 ---
 
+## v1.5.3 — 恢复初始设置 + 备份账号恢复 + 登录态 / 自启 / 托盘 / 退出修复
+
+**发布日期：2027-01-02**
+
+> 本版新增「恢复初始设置」（所有平台），修复备份导入时账号被误判「账号一致或备份不含账号」导致未恢复、Rust 版左下角显示「未登录」拉不到 B 站收藏夹；同时补齐 Rust Linux 开机自启、两版托盘样式统一、Ubuntu dock 右键退出完全退出、两版桌面项名称与 WMClass 区分。
+
+### 新增
+
+- **恢复初始设置（所有平台）**：设置 → 关于 →「恢复初始设置」弹出确认菜单，列出将被清除的内容（本机设置、歌单、我喜欢、最近播放、下载记录、本地曲库索引、播放统计、AI 配置 / 画像 / 学习信号、B 站登录态等）；提供「打开备份」直接进入备份菜单，用户可先导出备份再回来确认。确认后依次清除渲染层存储 → 登出 → 主进程 / Rust 侧清理（配置、凭据、状态文件，保留更新与下载）→ 重载应用。
+- **Rust 版 Linux 开机自启**：写入 XDG autostart（`~/.config/autostart/`），设置页可开关。
+- **Electron 版托盘样式可选**：与 Rust 版一致的「统一弹窗 / 系统原生菜单」样式，选择持久化；自绘弹窗显示在托盘图标处（定位失败时退回光标附近）。
+- **Rust 版托盘样式刷新**：切换托盘样式后刷新托盘图标，让 GNOME appindicator 扩展重建 DBusMenu 客户端。
+
+### 修复
+
+- **备份导入账号被误判「账号一致或备份不含账号」**：账号字段兼容多形态（`account.dedeUserId` / `account.sessdata` / 顶层字段 / cookie 文本等），提示改为四态（无账号 / 有账号但 uid 未知 / 与当前相同 / 不同）；恢复时若缺 `dedeUserId`，先写入 SESSDATA 再调 nav 取 mid 补全，避免导入后仍显示未登录。
+- **Rust 版左下角显示「未登录」、拉不到 B 站收藏夹**：B 站接口请求优先走 `platform.biliRequest.fetchBiliJson`（桌面端由主进程 / Rust 侧附带 B 站 Cookie 发出），渲染层 fetch 仅作兜底；`AuthContext.checkLogin` 在 Cookie 判定已登录但 nav 请求失败时不再误判未登录。
+- **备份写入凭证放宽**：`bili:setCookies`（Electron / Rust）只要求 `sessdata` 非空，`dedeUserId` 可缺省。
+- **Ubuntu dock 右键「退出」未完全退出进程**：两版在收到 SIGTERM / SIGINT 与窗口关闭时走统一的完全退出流程；Electron Linux 主窗 `close` 事件改为请求退出。
+- **两版桌面项名称与 WMClass 区分**：Electron 版使用 `BiliMusic (Electron)` 名称与独立 `StartupWMClass`（`BiliMusic Electron`），不再与 Rust 版的 `bilimusic` 撞车被 GNOME 合并成一个图标。
+
+### 测试
+
+- 新增 `tests/resetSettings.test.ts`（恢复初始设置清理范围、入口、确认弹窗与调用顺序）
+- 新增 `tests/backupAccountCompat.test.ts`（备份账号字段兼容与四态判定）
+- 新增 `tests/v153RustFixes.test.ts`（Linux 自启、托盘样式、dock 退出、`app:reset-data`）
+- 新增 `tests/v153ElectronLinux.test.ts`（Electron 托盘样式、dock 退出、`app:reset-data`、桌面项）
+- 新增 `tests/v153BiliFetchRoute.test.ts`（biliFetch 优先走 platform.biliRequest、登录态不误判）
+- 新增 `tests/v153ElectronBiliApi.test.ts`（Electron `parseBiliResponse` 与 Rust 语义对齐、`setCookies` 放宽、`fetchBiliJson` 带 Cookie）
+- 本地 `typecheck` / `lint` / `npm test` / `npm run build` 与 Rust `cargo check` / `cargo test --lib` 由发版流程统一验证。
+
+---
+
 ## v1.5.2 — Rust 版登录账户补迁 + Linux 托盘 + 深色下拉框修复
 
 **发布日期：2026-12-31**

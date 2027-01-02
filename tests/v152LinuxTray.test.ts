@@ -1,4 +1,4 @@
-// v1.5.2 回归：Linux 下 Electron 托盘必须调用 setContextMenu 才会显示（AppIndicator）
+// v1.5.2/v1.5.3 回归：Linux 下 Electron 托盘菜单与托盘命令
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 
@@ -15,41 +15,40 @@ function sliceFunction(source: string, name: string): string {
 
 const createTrayBody = sliceFunction(main, 'createTray')
 const sendTrayCommandBody = sliceFunction(main, 'sendTrayCommand')
+const buildMenuBody = sliceFunction(main, 'buildLinuxTrayMenu')
 
-describe('v1.5.2：Linux Electron 托盘原生菜单', () => {
+describe('v1.5.2/v1.5.3：Linux Electron 托盘原生菜单', () => {
   it('从 electron 导入 Menu', () => {
     expect(main).toMatch(/import\s*\{[^}]*\bMenu\b[^}]*\}\s*from\s*'electron'/)
   })
 
-  it('createTray 在 Linux 上构建并设置上下文菜单', () => {
-    expect(createTrayBody).toContain("process.platform === 'linux'")
-    expect(createTrayBody).toContain('Menu.buildFromTemplate')
-    expect(createTrayBody).toContain('tray.setContextMenu')
-  })
-
-  it('菜单包含与 Rust 版一致的七个中文菜单项', () => {
+  it('buildLinuxTrayMenu 构建七个中文菜单项', () => {
+    expect(buildMenuBody).toContain('Menu.buildFromTemplate')
     for (const label of ['显示主窗口', '播放 / 暂停', '上一首', '下一首', '显示 / 隐藏桌面歌词', '解锁桌面歌词', '退出']) {
-      expect(createTrayBody).toContain(`label: '${label}'`)
+      expect(buildMenuBody).toContain(`label: '${label}'`)
     }
   })
 
   it('菜单项分别接到主窗口与托盘命令', () => {
-    expect(createTrayBody).toContain('showMainWindow()')
+    expect(buildMenuBody).toContain('showMainWindow()')
     for (const cmd of ['toggle-play', 'prev', 'next', 'toggle-lyric', 'unlock-lyric', 'quit']) {
-      expect(createTrayBody).toContain(`sendTrayCommand('${cmd}')`)
+      expect(buildMenuBody).toContain(`sendTrayCommand('${cmd}')`)
     }
   })
 
-  it('Linux 分支提前返回，不注册 click 监听或创建自绘托盘弹窗', () => {
-    const linuxBranch = createTrayBody.slice(createTrayBody.indexOf("process.platform === 'linux'"))
-    const beforeReturn = linuxBranch.slice(0, linuxBranch.indexOf('return'))
-    expect(beforeReturn).not.toContain('createTrayWindow')
-    expect(beforeReturn).not.toContain("tray.on('click'")
-    expect(beforeReturn).not.toContain("tray.on('right-click'")
+  it('createTray 在 Linux 上按样式挂原生菜单或空菜单，并注册 click 监听', () => {
+    expect(createTrayBody).toContain("process.platform === 'linux'")
+    expect(createTrayBody).toContain('readTrayStyle()')
+    expect(createTrayBody).toContain('buildLinuxTrayMenu()')
+    expect(createTrayBody).toContain('tray.setContextMenu')
+    expect(createTrayBody).toContain('Menu.buildFromTemplate([])')
+    expect(createTrayBody).toContain("tray.on('click', onLinuxTrayClick)")
+    expect(createTrayBody).toContain('createTrayWindow()')
   })
 
   it('Windows/macOS 路径保持不变', () => {
     expect(createTrayBody).toContain("tray.on('click', showMainWindow)")
+    expect(createTrayBody).toContain("tray.on('double-click', showMainWindow)")
     expect(createTrayBody).toContain("tray.on('right-click', toggleTrayWindow)")
     expect(createTrayBody).toContain('createTrayWindow()')
     expect(main).toContain('function toggleTrayWindow(')

@@ -22,6 +22,7 @@ import {
 import { ActionButton, MusicHero, MusicPageShell } from '@/components/AppleMusicPage'
 import HelpModal from '@/components/HelpModal'
 import BackupModal from '@/components/BackupModal'
+import ResetSettingsModal from '@/components/ResetSettingsModal'
 import AboutProjectModal from '@/components/AboutProjectModal'
 import FfmpegManagerModal from '@/components/FfmpegManagerModal'
 import OnboardingModal from '@/components/OnboardingModal'
@@ -355,6 +356,7 @@ export default function Settings() {
   const [cacheMsg, setCacheMsg] = useState('')
   const [showHelp, setShowHelp] = useState(false)
   const [showBackup, setShowBackup] = useState(false)
+  const [showReset, setShowReset] = useState(false)
   // v1.4.20：关于项目 / 新手引导两个弹窗
   const [showAboutProject, setShowAboutProject] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
@@ -1122,6 +1124,7 @@ export default function Settings() {
             onRunUpdateAction={runUpdateAction}
             onShowHelp={() => setShowHelp(true)}
             onShowBackup={() => setShowBackup(true)}
+            onShowReset={() => setShowReset(true)}
             onShowAboutProject={() => setShowAboutProject(true)}
             onShowFfmpeg={ffmpegManaged ? () => setShowFfmpeg(true) : undefined}
             rustPrompt={rustPrompt}
@@ -1432,6 +1435,7 @@ export default function Settings() {
 
 </MusicPageShell>
     {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+    {showReset && <ResetSettingsModal onClose={() => setShowReset(false)} onOpenBackup={() => setShowBackup(true)} />}
     {showBackup && <BackupModal onClose={() => setShowBackup(false)} webdavConfigured={davConfigured} />}
     {showAboutProject && <AboutProjectModal onClose={() => setShowAboutProject(false)} />}
     {showFfmpeg && <FfmpegManagerModal onClose={() => setShowFfmpeg(false)} />}
